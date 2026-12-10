@@ -6,11 +6,8 @@ O TaskFlow centraliza o trabalho de uma equipe em quadros Kanban por projeto. A 
 
 | Integrante | Responsabilidade registrada |
 | --- | --- |
-| Victor Gustavo | Estrutura inicial do frontend e do backend |
-| Segundo integrante — nome a confirmar | Camada a confirmar |
-| Terceiro integrante — nome a confirmar | Camada a confirmar |
-
-A titularidade definitiva de frontend, backend e infraestrutura deve ser registrada após confirmação da equipe.
+| Victor Gustavo | Full-Stack + UI/UX + DevOps
+| Izabelle Alves | Full-Stack + UI/UX + DevOps
 
 ## 3. Endereços em HTTPS
 
@@ -33,7 +30,7 @@ flowchart LR
         postgres[("PostgreSQL")]
         volume[("Volume persistente")]
         prometheus["Prometheus"]
-        grafana["Grafana"]
+        grafana["Grafana"] 
     end
     browser -->|"HTTPS :443"| nginx
     nginx -->|"/"| frontend
