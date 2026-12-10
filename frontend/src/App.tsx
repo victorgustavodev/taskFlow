@@ -15,6 +15,13 @@ type Project = {
   role: 'OWNER' | 'MEMBER'
 }
 
+type Member = {
+  id: string
+  name: string
+  email: string
+  role: 'OWNER' | 'MEMBER'
+}
+
 type Page = 'projects' | 'project'
 
 const projectRoleLabels = { OWNER: 'Proprietário', MEMBER: 'Membro' }
@@ -197,7 +204,7 @@ function AuthenticatedApp({ user, onLogout }: { user: User; onLogout: () => void
 
       <div className="lg:pl-64">
         {page === 'project' && selectedProjectId ? (
-          <ProjectPage key={selectedProjectId} projectId={selectedProjectId} user={user} onBack={openProjects} />
+          <ProjectPage key={selectedProjectId} projectId={selectedProjectId} onBack={openProjects} />
         ) : (
           <ProjectsPage onOpenProject={openProject} />
         )}
@@ -387,10 +394,18 @@ function ProjectsPage({ onOpenProject }: { onOpenProject: (id: string) => void }
   )
 }
 
-function ProjectPage({ projectId, user, onBack }: { projectId: string; user: User; onBack: () => void }) {
+function ProjectPage({ projectId, onBack }: { projectId: string; onBack: () => void }) {
   const [project, setProject] = useState<Project | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [members, setMembers] = useState<Member[]>([])
+  const [loadingMembers, setLoadingMembers] = useState(true)
+  const [membersError, setMembersError] = useState('')
+  const [memberEmail, setMemberEmail] = useState('')
+  const [addingMember, setAddingMember] = useState(false)
+  const [memberError, setMemberError] = useState('')
+  const [memberSuccess, setMemberSuccess] = useState('')
+  const memberSubmissionPending = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -398,6 +413,8 @@ function ProjectPage({ projectId, user, onBack }: { projectId: string; user: Use
     async function loadProject() {
       setLoading(true)
       setError('')
+      setLoadingMembers(true)
+      setMembersError('')
       try {
         const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`)
         if (response.status === 404) {
@@ -405,17 +422,83 @@ function ProjectPage({ projectId, user, onBack }: { projectId: string; user: Use
         }
         if (!response.ok) throw new Error(await readApiError(response))
         const { project }: { project: Project } = await response.json()
-        if (active) setProject(project)
+        if (!active) return
+        setProject(project)
+
+        const membersResponse = await fetch(`/api/projects/${encodeURIComponent(projectId)}/members`)
+        if (!membersResponse.ok) {
+          setMembersError(await readApiError(membersResponse))
+        } else {
+          const { members }: { members: Member[] } = await membersResponse.json()
+          if (active) setMembers(members)
+        }
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : 'Não foi possível carregar o projeto')
       } finally {
-        if (active) setLoading(false)
+        if (active) {
+          setLoading(false)
+          setLoadingMembers(false)
+        }
       }
     }
 
     void loadProject()
     return () => { active = false }
   }, [projectId])
+
+  async function reloadMembers() {
+    setLoadingMembers(true)
+    setMembersError('')
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/members`)
+      if (!response.ok) throw new Error(await readApiError(response))
+      const { members }: { members: Member[] } = await response.json()
+      setMembers(members)
+    } catch (reason) {
+      setMembersError(reason instanceof Error ? reason.message : 'Não foi possível carregar os membros')
+    } finally {
+      setLoadingMembers(false)
+    }
+  }
+
+  async function addMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (memberSubmissionPending.current) return
+
+    setMemberError('')
+    setMemberSuccess('')
+    const email = memberEmail.trim().toLowerCase()
+    if (!email) {
+      setMemberError('Informe o e-mail da pessoa')
+      return
+    }
+
+    memberSubmissionPending.current = true
+    setAddingMember(true)
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) {
+        if (data?.code === 'USER_NOT_FOUND') {
+          throw new Error('Esta pessoa ainda não possui uma conta cadastrada. Peça que ela crie sua conta no TaskFlow.')
+        }
+        throw new Error(data?.error ?? data?.message ?? 'Não foi possível adicionar o membro')
+      }
+
+      setMemberEmail('')
+      setMemberSuccess(`${data.member.name} foi adicionada ao projeto.`)
+      await reloadMembers()
+    } catch (reason) {
+      setMemberError(reason instanceof Error ? reason.message : 'Não foi possível adicionar o membro')
+    } finally {
+      memberSubmissionPending.current = false
+      setAddingMember(false)
+    }
+  }
 
   return (
     <div className="mx-auto min-h-dvh max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
@@ -457,13 +540,71 @@ function ProjectPage({ projectId, user, onBack }: { projectId: string; user: Use
             </div>
           </div>
 
-          <div className="mt-5 grid min-h-64 place-items-center rounded-3xl border border-dashed border-[#cbd5e1] bg-white px-6 text-center">
-            <div>
-              <p className="text-sm font-semibold">Quadro de tarefas</p>
-              <p className="mt-2 text-sm text-muted-foreground">A área de tarefas será disponibilizada na próxima etapa.</p>
-              <p className="mt-4 text-xs text-muted-foreground">Sessão atual: {user.name}</p>
+          <section className="mt-5 rounded-3xl border border-border bg-white p-5 shadow-sm sm:p-6" aria-labelledby="project-members-title">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Equipe</p>
+                <h2 id="project-members-title" className="mt-1 text-xl font-semibold">Membros do projeto</h2>
+              </div>
+              {project.role === 'OWNER' && (
+                <form className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row" onSubmit={addMember} aria-busy={addingMember}>
+                  <label className="sr-only" htmlFor="member-email">E-mail do membro</label>
+                  <input
+                    id="member-email"
+                    type="email"
+                    value={memberEmail}
+                    onChange={(event) => setMemberEmail(event.target.value)}
+                    disabled={addingMember}
+                    placeholder="E-mail da pessoa"
+                    required
+                    className="min-w-0 rounded-xl border border-border px-4 py-2.5 text-sm outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20 sm:w-64"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingMember}
+                    className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b] disabled:opacity-50"
+                  >
+                    {addingMember ? 'Adicionando…' : 'Adicionar membro'}
+                  </button>
+                </form>
+              )}
             </div>
-          </div>
+
+            {project.role === 'OWNER' && (
+              <div className="mt-4">
+                {memberError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{memberError}</p>}
+                {memberSuccess && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{memberSuccess}</p>}
+              </div>
+            )}
+
+            {loadingMembers ? (
+              <p className="mt-6 text-sm text-muted-foreground">Carregando membros...</p>
+            ) : membersError ? (
+              <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+                <p>{membersError}</p>
+                <button type="button" onClick={reloadMembers} className="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 font-medium">
+                  Tentar novamente
+                </button>
+              </div>
+            ) : members.length === 0 ? (
+              <p className="mt-6 rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Nenhum membro encontrado.</p>
+            ) : (
+              <ul className="mt-6 divide-y divide-border" aria-label="Membros">
+                {members.map((member) => (
+                  <li key={member.id} className="flex items-center gap-3 py-3">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#dde8f5] text-sm font-semibold text-[#31536f]">
+                      {member.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{member.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+                    </div>
+                    <Badge variant="outline" size="sm">{projectRoleLabels[member.role]}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </section>
       ) : null}
     </div>
