@@ -1,80 +1,246 @@
 # TaskFlow — Gerenciador de tarefas
 
-Crie projetos, adicione pessoas pelo e-mail e organize tarefas por prioridade, prazo e status em um quadro Kanban.
+O TaskFlow centraliza o trabalho de uma equipe em quadros Kanban por projeto. A proposta é acompanhar tarefas por prioridade, prazo e status e adicionar colaboradores pelo e-mail. A versão atual entrega a tela inicial e a verificação de conexão com o banco. [Planejamento do projeto](docs/planejamento.md)
 
-Consulte o [planejamento completo do projeto](docs/planejamento.md).
+## 2. Equipe
 
-## Desenvolvimento local
+| Integrante | Responsabilidade registrada |
+| --- | --- |
+| Victor Gustavo | Estrutura inicial do frontend e do backend |
+| Segundo integrante — nome a confirmar | Camada a confirmar |
+| Terceiro integrante — nome a confirmar | Camada a confirmar |
 
-Use Node.js 24, npm e uma instância local de PostgreSQL. Crie um banco para o TaskFlow e um usuário com acesso a ele. O Prisma também precisa de permissão para criar um banco auxiliar ao executar `migrate dev` com a configuração padrão.
+A titularidade definitiva de frontend, backend e infraestrutura deve ser registrada após confirmação da equipe.
 
-Na raiz do repositório, instale as dependências.
+## 3. Endereços em HTTPS
+
+| Serviço | Endereço |
+| --- | --- |
+| Aplicação | URL HTTPS de produção a confirmar |
+| Grafana | Endereço e forma de acesso a confirmar |
+
+## 4. Arquitetura
+
+O diagrama representa a arquitetura planejada para produção. Em desenvolvimento, o Vite serve o frontend e encaminha `/api` diretamente ao Express.
+
+```mermaid
+flowchart LR
+    browser["Navegador"]
+    subgraph compose ["VPS Ubuntu · Docker Compose"]
+        nginx["Nginx"]
+        frontend["Frontend React + Vite"]
+        backend["API Express + Prisma"]
+        postgres[("PostgreSQL")]
+        volume[("Volume persistente")]
+        prometheus["Prometheus"]
+        grafana["Grafana"]
+    end
+    browser -->|"HTTPS :443"| nginx
+    nginx -->|"/"| frontend
+    nginx -->|"/api"| backend
+    backend -->|"SQL"| postgres
+    postgres -->|"Armazena dados"| volume
+    prometheus -.->|"Coleta métricas"| backend
+    grafana -->|"Consulta métricas"| prometheus
+```
+
+| Serviço | Função |
+| --- | --- |
+| Nginx | Recebe o tráfego público, termina TLS, serve o frontend e encaminha as chamadas à API |
+| Frontend | Renderiza a interface e chama a API na mesma origem |
+| Backend | Expõe a API HTTP e consulta o PostgreSQL via Prisma |
+| PostgreSQL | Armazena dados em volume persistente |
+| Prometheus | Coleta e armazena séries de métricas |
+| Grafana | Consulta o Prometheus e exibe painéis |
+
+## 5. Tecnologias e versões
+
+As dependências da aplicação estão fixadas no [lockfile](package-lock.json).
+
+| Tecnologia | Versão ou referência |
+| --- | --- |
+| JavaScript e TypeScript | Módulos ES, alvo ES2022 e TypeScript 5.9.3 |
+| Node.js e npm | Node.js 24.x. Ambiente consultado com Node.js 24.18.0 e npm 11.16.0 |
+| React e React DOM | 19.3.1 |
+| Vite | 8.4.2 |
+| Tailwind CSS | 4.3.5 |
+| ReUI e Base UI | Badge versionado no repositório, registro `base-nova` e Base UI 1.9.0 |
+| Express | 5.3.0 |
+| Prisma ORM e adaptador PostgreSQL | 7.10.1 |
+| Driver PostgreSQL (`pg`) | 8.23.1 |
+| PostgreSQL | 17 como referência para desenvolvimento. Versão de produção a definir |
+| ESLint | 10.16.0 |
+| Ubuntu, Docker, Compose, Nginx, Prometheus e Grafana | Versões da infraestrutura a definir |
+| Imagens base | Tags e digests a definir nos Dockerfiles e no Compose |
+| GitHub Actions, GHCR e Let's Encrypt | Serviços previstos. Revisões das actions e cliente ACME a definir |
+
+## 6. Pré-requisitos
+
+| Ferramenta | Quando usar |
+| --- | --- |
+| Git | Clonar o repositório. [Instalação do Git](https://git-scm.com/install/) |
+| Node.js 24 e npm | Instalar as dependências e executar a aplicação. Selecione a versão 24. [Instalação do Node.js](https://nodejs.org/en/download) |
+| PostgreSQL com `psql` | Rodar o banco local. Inclua o `psql` no PATH e mantenha o serviço ativo. [Instalação do PostgreSQL](https://www.postgresql.org/download/) |
+| WSL2 | Usar Linux no Windows. É opcional para as instruções nativas abaixo. [Instalação do WSL2](https://learn.microsoft.com/en-us/windows/wsl/install) |
+| Docker e Compose v2 | Executar a infraestrutura planejada. O Docker Desktop inclui Compose. [Instalação do Docker Compose](https://docs.docker.com/compose/install/) |
+
+## 7. Como rodar em desenvolvimento
+
+1. Clone o repositório e instale as dependências na raiz.
+
+   ```sh
+   git clone https://github.com/victorgustavodev/taskFlow.git
+   cd taskFlow
+   npm ci
+   ```
+
+   No PowerShell, use `npm.cmd` no lugar de `npm` se a execução de scripts estiver bloqueada.
+
+2. Com o PostgreSQL ativo, abra o `psql` com o usuário administrativo do banco. O exemplo usa `postgres`.
+
+   ```sh
+   psql -h localhost -U postgres -d postgres
+   ```
+
+   Execute os comandos abaixo dentro do `psql`. Ao executar `\password`, digite a senha local nos dois prompts e guarde-a para o `.env`.
+
+   ```sql
+   CREATE ROLE taskflow LOGIN;
+   \password taskflow
+   CREATE DATABASE taskflow OWNER taskflow;
+   \q
+   ```
+
+3. Copie e configure o `.env` conforme a próxima seção. Em seguida, aplique as migrações disponíveis e inicie os dois serviços.
+
+   ```sh
+   npm run db:deploy
+   npm run dev
+   ```
+
+   O schema atual começa sem modelos. O Vite anuncia a porta `5173` e o Express usa a porta `3000` por padrão.
+
+4. Abra [a tela inicial](http://localhost:5173). Com o banco acessível, ela mostra **API e banco conectados**. [A rota de saúde pelo proxy](http://localhost:5173/api/health) retorna HTTP 200 com `{"status":"ok","database":"up"}`. Quando a consulta falha, a rota retorna HTTP 503.
+
+Para encerrar os processos locais, pressione `Ctrl+C` no terminal do `npm run dev`.
+
+## 8. Variáveis de ambiente
+
+Na raiz do repositório, copie o [arquivo de exemplo](backend/.env.example).
+
+**Bash, Linux, macOS ou WSL2**
+
+```sh
+cp backend/.env.example backend/.env
+```
+
+**PowerShell**
+
+```powershell
+Copy-Item backend/.env.example backend/.env
+```
+
+Edite `DATABASE_URL` em `backend/.env` com a senha definida no `psql`. Codifique caracteres reservados da senha para uso em URL. O Git ignora os arquivos de ambiente locais.
+
+| Variável | Arquivo | Função | Exemplo ilustrativo |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | `backend/.env` | Conexão do Prisma | `postgresql://taskflow:SENHA_LOCAL_CODIFICADA@localhost:5432/taskflow?schema=public` |
+| `HOST` | `backend/.env` | Interface em que a API escuta | `localhost` |
+| `PORT` | `backend/.env` | Porta do Express | `3000` |
+| `API_PROXY_TARGET` | `frontend/.env.local` | Destino opcional do proxy do Vite | `http://localhost:3000` |
+
+Se alterar a porta ou o endereço do backend, ajuste `API_PROXY_TARGET` e reinicie o Vite.
+
+## 9. Como rodar em produção
+
+Com o banco configurado, estes comandos geram os estáticos em `frontend/dist`, aplicam as migrações versionadas e iniciam o Express compilado.
 
 ```sh
 npm ci
+npm run build
+npm run db:deploy
+npm run start -w backend
 ```
 
-Copie `backend/.env.example` para `backend/.env` e ajuste `DATABASE_URL` se necessário. No PowerShell, use `Copy-Item backend/.env.example backend/.env`. Use as credenciais do exemplo apenas no ambiente local.
+Na arquitetura planejada, o Nginx serve os estáticos e encaminha a API. Os serviços usam imagens do GHCR e o banco mantém armazenamento persistente. Após a configuração do Compose na VPS, a atualização prevista executará `docker compose pull` e `docker compose up -d`. Os arquivos de produção ainda estão pendentes.
+
+## 10. Pipeline de CI/CD
+
+Fluxo previsto para o GitHub Actions. Os workflows ainda estão pendentes.
+
+| Etapa | Disparo | Ação |
+| --- | --- | --- |
+| Validação e testes | Pull request aberto ou atualizado | Executar `npm ci`, lint e testes |
+| Build | Pull request após validação | Gerar imagens de frontend e backend |
+| Integração | Pull request após build | Subir os serviços e verificar a comunicação entre as camadas |
+| Push | Após aprovação e merge na `main` | Publicar imagens versionadas no GHCR |
+| Deploy | Após publicação das imagens | Atualizar serviços na VPS e aplicar migrações quando houver |
+| Teste pós-deploy | Após atualização | Verificar HTTPS, a página inicial e `/api/health` no ambiente publicado |
+
+## 11. Testes
 
 ```sh
-npm run db:deploy
-npm run dev
+npm ci
+npm test
 ```
 
-Abra [o frontend local](http://localhost:5173). O Vite encaminha `/api` para o Express em `http://127.0.0.1:3000`. Se alterar o endereço do backend, defina `API_PROXY_TARGET` em `frontend/.env.local` e reinicie o Vite.
+Os [testes HTTP](backend/test/health.test.ts) iniciam o Express em uma porta livre e simulam o resultado da consulta ao banco. Verificam HTTP 200 e 503, o corpo das duas respostas e o cabeçalho de cache da resposta de sucesso. Rodam sem Docker e sem um servidor PostgreSQL externo. Para verificar lint e compilação, execute `npm run lint` e `npm run build`.
 
-A tela inicial mostra o resultado de [`GET /api/health` pelo proxy](http://localhost:5173/api/health). A API executa uma consulta ao PostgreSQL via Prisma e retorna HTTP 200 com `{"status":"ok","database":"up"}` quando o banco responde. Se a consulta falhar, retorna HTTP 503 com `{"status":"unavailable","database":"down"}`.
+## 12. Deploy
 
-### Comandos
+O plano prevê uma VPS Ubuntu. Provedor, domínio e servidor provisionado seguem pendentes. O firewall deverá permitir tráfego público nas portas 80 e 443 do Nginx e restringir SSH ao acesso administrativo. O PostgreSQL e o monitoramento ficam na rede interna. O HTTPS usará certificado do Let's Encrypt com renovação automática.
 
-| Comando na raiz | Finalidade |
+Nomes propostos para os segredos do workflow:
+
+- `DEPLOY_HOST`
+- `DEPLOY_USER`
+- `DEPLOY_SSH_KEY`
+- `DEPLOY_KNOWN_HOSTS`
+- `GHCR_READ_TOKEN`, se a VPS precisar baixar imagens privadas
+
+O GitHub Actions disponibiliza `GITHUB_TOKEN` automaticamente. Para publicar no GHCR, o workflow poderá conceder a esse token permissão de escrita em pacotes.
+
+## 13. Monitoramento
+
+A API informa a disponibilidade da conexão com o banco em `/api/health`. O plano prevê que o Prometheus colete volume de requisições, latência e respostas por status HTTP. O Grafana consultará essas séries para exibir os painéis. A instrumentação, os painéis e o acesso autenticado aguardam configuração. O endereço ficará na seção [Endereços em HTTPS](#3-endereços-em-https).
+
+## 14. Decisões técnicas
+
+- React, Vite e TypeScript dão à interface um ciclo de desenvolvimento rápido e verificação de tipos na compilação. Tailwind e ReUI permitem reutilizar componentes, incluindo o Kanban previsto.
+- Express mantém a API HTTP enxuta. PostgreSQL oferece integridade relacional para projetos, membros e tarefas. Prisma centraliza o schema e as migrações.
+- O proxy local segue a convenção de rotas prevista no Nginx. A rota de saúde sinaliza a disponibilidade verificando uma consulta real.
+- Para as futuras imagens, a proposta é usar builds em múltiplos estágios e fixar tags e digests. A escolha da distribuição deve considerar tamanho e compatibilidade das dependências nativas com Node.js e Prisma.
+- Se a estrutura fosse refeita, a integração com PostgreSQL em um clone limpo entraria na primeira entrega para detectar problemas de configuração mais cedo.
+
+### Referências visuais do frontend
+
+Use as imagens em [`refs/`](refs/) como referência de layout ao implementar as telas de projetos e tarefas.
+
+- Use a barra lateral, o cabeçalho e a distribuição de colunas como referência para a página do projeto. Monte o quadro com o Kanban do ReUI e use as colunas **A fazer**, **Em andamento** e **Concluída**. Nos cartões, dê destaque ao título, à prioridade e ao prazo. [Referência do quadro Kanban](refs/kanban_board.png)
+- Use os cartões, badges e controles como referência de espaçamento, tipografia e hierarquia visual. Implemente esses elementos com ReUI e Tailwind, com a identidade, os dados e os rótulos do TaskFlow. [Referência dos componentes](refs/components.png)
+
+Em telas estreitas, adapte a navegação e permita rolar o quadro na horizontal para manter os cartões legíveis.
+
+## 15. Problemas encontrados
+
+| Erro observado | Tratamento |
 | --- | --- |
-| `npm run dev` | Inicia Vite e Express em modo de desenvolvimento |
-| `npm run lint` | Executa o ESLint nos dois workspaces |
-| `npm run build` | Gera o cliente Prisma, compila o backend e gera o frontend em `frontend/dist` |
-| `npm test` | Testa as respostas HTTP da rota de saúde sem precisar de um banco |
-| `npm run db:generate` | Gera o cliente Prisma após mudanças no schema |
-| `npm run db:migrate -- --name nome_da_mudanca` | Cria e aplica uma migration no banco de desenvolvimento após alterar o schema |
-| `npm run db:deploy` | Aplica as migrations já versionadas ao banco configurado |
-| `npm run start -w backend` | Executa a API compilada depois do build |
+| O README inicial usava UTF-16, e a ferramenta de edição retornou erro de UTF-8 inválido. | O arquivo foi convertido para UTF-8 antes da edição. |
+| Uma instalação com cache preferencial retornou `ETARGET` para `use-sync-external-store`. | A instalação foi repetida consultando o registro do npm e concluiu com o lockfile atualizado. |
+| O Docker Desktop perdeu a conexão com o daemon durante o download do PostgreSQL e retornou `unexpected EOF`. | O fluxo de desenvolvimento foi documentado com PostgreSQL nativo. A verificação com um banco real ficou pendente nessa execução. |
 
-O schema Prisma começa sem modelos. Cada etapa de domínio adiciona seus próprios modelos e migrations. O registro do ReUI está em `frontend/components.json`, e a tela inicial usa o componente Badge. Para adicionar componentes, execute `npx shadcn@latest add @reui/<componente>` dentro de `frontend/`. [Documentação do registro do ReUI](https://reui.io/docs/registry)
+## 16. Custos e limpeza
 
-## Arquitetura
+Em produção, VPS, domínio, discos, backups, retenção de imagens no GHCR, tráfego e minutos de CI podem gerar cobrança. Os valores dependem do provedor e do uso.
 
-O frontend usa React, Vite, Tailwind CSS e ReUI. O backend usa Node.js, Express, Prisma e PostgreSQL. Em produção, o Nginx serve o frontend em `/` e encaminha `/api` ao Express. O PostgreSQL usa um volume persistente. Somente o Nginx publica portas externamente.
+Para desligar uma futura instalação, desative o deploy automático e rode `docker compose down` no diretório da stack. O comando preserva os volumes. Faça backup antes de excluir dados persistentes. Para encerrar cobranças, remova no provedor a VPS e os discos ou snapshots dispensáveis e revise a renovação do domínio e a retenção no GHCR.
 
-## Premissas do MVP
+## 17. Contribuição de cada integrante
 
-- O cadastro de contas é aberto e o login usa e-mail e senha.
-- Quem cria o projeto se torna proprietário. Apenas o proprietário pode adicionar membros. Proprietário e membros podem consultar o projeto e criar, editar, mover e excluir suas tarefas.
-- A inclusão por e-mail funciona para contas existentes. Se a conta ainda não existir, a interface orienta o proprietário a pedir que a pessoa se cadastre.
-- Cada tarefa pertence a um projeto. O título é obrigatório. Descrição e data de prazo são opcionais. As prioridades são **Baixa**, **Média** e **Alta**. As colunas são **A fazer**, **Em andamento** e **Concluída**. O quadro persiste o status e ordena os cartões de cada coluna pela data de criação.
+| Integrante | Contribuição registrada |
+| --- | --- |
+| Victor Gustavo | Commit inicial e estrutura base do frontend, do backend e da rota de saúde |
+| Segundo integrante | A confirmar |
+| Terceiro integrante | A confirmar |
 
-## 10 etapas de implementação
-
-| Etapa | Responsável | Entrega | Critério de aceite |
-| --- | --- | --- | --- |
-| **1. Base do projeto** | Pessoa 1 | Organizar `frontend/` e `backend/`. Configurar a stack, o proxy local de `/api`, `GET /api/health` e os comandos de instalação, lint, build, testes e migrations. | A outra pessoa consegue subir o projeto seguindo o README. O frontend abre em `/`, a API responde em `/api/health` e o Prisma conecta ao PostgreSQL local. |
-| **2. Contas e autenticação** | Pessoa 2 | Criar o modelo de usuário e implementar cadastro, login, sessão e logout no frontend e na API. Normalizar e-mail, aplicar unicidade, armazenar hash da senha e usar cookie de sessão `HttpOnly` com proteção adequada para produção. | A pessoa cria uma conta, entra, recarrega a página com a sessão ativa e sai. Credenciais inválidas e e-mails duplicados são tratados. A API rejeita acesso privado sem sessão. |
-| **3. API de projetos** | Pessoa 1 | Criar `Project` e `ProjectMember` com os papéis de proprietário e membro. Implementar criação, listagem e consulta. Criar o projeto e o vínculo do proprietário na mesma transação. | O projeto criado aparece para o proprietário. Uma conta sem vínculo fica sem acesso pela listagem e pela consulta direta. |
-| **4. Interface de projetos** | Pessoa 2 | Criar a lista, o formulário de criação e a página do projeto que receberá membros e tarefas. Tratar carregamento, lista vazia e erros. | A pessoa autenticada consegue criar, listar e abrir projetos. Um link de projeto inacessível exibe uma mensagem apropriada. |
-| **5. API de membros** | Pessoa 1 | Implementar a listagem de membros e a inclusão por e-mail. Validar acesso ao projeto, restringir a inclusão ao proprietário e garantir um único vínculo por usuário e projeto. | O proprietário adiciona uma conta existente. A API trata e-mail desconhecido, inclusão repetida e tentativa de inclusão por membro. A conta adicionada passa a ver o projeto. |
-| **6. Interface de membros** | Pessoa 2 | Exibir membros e seus papéis. Criar o formulário de inclusão por e-mail para o proprietário e mostrar o resultado da operação. | O proprietário adiciona um membro e vê a lista atualizada. Um membro consegue consultar a lista. A interface informa quando o e-mail ainda precisa de cadastro. |
-| **7. API de tarefas** | Pessoa 1 | Criar `Task` e os endpoints de criação, listagem, edição e exclusão por projeto. Validar campos, permitir a alteração isolada de status e restringir as operações aos membros e às tarefas do projeto indicado. | Proprietário e membros conseguem criar, consultar, editar, mover e excluir tarefas. A API rejeita dados inválidos, contas externas e IDs de tarefas de outro projeto. |
-| **8. Interface de tarefas** | Pessoa 2 | Criar formulários, confirmação de exclusão e uma lista inicial que exiba prioridade, prazo e status. Preparar os formulários e ações para reaproveitamento no quadro. | A pessoa cria, edita e exclui pela interface. Cancelar a exclusão preserva o item, e um erro ao salvar mantém os dados digitados. |
-| **9. Quadro Kanban com ReUI** | Pessoa 1 | Agrupar cartões por status, reaproveitar as ações da etapa 8 e persistir a troca de coluna ao soltar o cartão com `onValueCommit`. Permitir a troca pelo formulário e sincronizar com o servidor se a gravação falhar. | O cartão permanece na coluna correta após recarregar. A troca também funciona pelo formulário. Erros de gravação geram feedback e restauram o estado confirmado. [Documentação do Kanban do ReUI](https://reui.io/docs/components/base/kanban) |
-| **10. Integração e aceite** | Pessoa 2 | Validar o fluxo completo com três contas, corrigir falhas de integração e consolidar as instruções locais e os comandos usados pelo CI. | O proprietário cria um projeto e adiciona um membro. Ambos conseguem trabalhar nas tarefas. A terceira conta tem seu acesso recusado pela API. Lint, build, testes e a verificação de `/` e `/api/health` passam. |
-
-## Ordem de trabalho da dupla
-
-- A etapa **1** prepara o ambiente e a etapa **2** entrega a autenticação usada pelas demais.
-- Nos pares **3 e 4**, **5 e 6**, **7 e 8**, a dupla combina primeiro o contrato da API, incluindo campos, respostas e erros. O frontend pode usar dados simulados enquanto o backend avança. Cada par termina com a validação pela API real.
-- A etapa **9** começa após **7 e 8**. A etapa **10** valida o conjunto depois que todas as anteriores forem integradas.
-- Cada etapa vai em um pull request revisado pela outra pessoa, com o critério de aceite verificado antes do merge.
-
-## Infraestrutura e CI/CD
-
-A infraestrutura fica fora das 10 etapas. Ela inclui Docker, Docker Compose, Nginx, VPS Ubuntu, TLS com Let's Encrypt, volume persistente do PostgreSQL, coleta de métricas com Prometheus e dashboards no Grafana.
-
-No GitHub Actions, o pull request executa validações e testes, gera as imagens Docker de frontend e backend e sobe os containers para o teste de integração. Após aprovação e merge na `main`, o pipeline publica as imagens versionadas no GHCR, atualiza os serviços na VPS e valida HTTPS, o frontend em `/` e a API em `/api/health`.
+Esta documentação acompanha o código atual. A tag `v1.0` ainda aguarda publicação.

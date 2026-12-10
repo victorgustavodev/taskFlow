@@ -6,6 +6,8 @@ Crie projetos, adicione pessoas pelo e-mail e organize tarefas por prioridade, p
 
 O frontend usa React, Vite, Tailwind CSS e ReUI. O backend usa Node.js, Express, Prisma e PostgreSQL. Em produção, o Nginx serve o frontend em `/` e encaminha `/api` ao Express. O PostgreSQL usa um volume persistente. Somente o Nginx publica portas externamente.
 
+Nas etapas de interface de projetos, tarefas e Kanban, consulte as [referências visuais do frontend](../README.md#referências-visuais-do-frontend) para orientar o layout e a composição dos componentes.
+
 ## Premissas do MVP
 
 - O cadastro de contas é aberto e o login usa e-mail e senha.
