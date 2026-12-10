@@ -1,6 +1,7 @@
 import express from 'express'
 import bcrypt from 'bcryptjs'
 import { randomBytes, createHash } from 'node:crypto'
+import type { ProjectStore } from './projects.js'
 
 export type AuthUser = {
   id: string
@@ -27,7 +28,7 @@ const COOKIE_NAME = 'taskflow_session'
 const SESSION_DAYS = 7
 
 function normalizeEmail(email: string) {
-  return email.trim().toLower().replace(/\s+/g, '')
+  return email.trim().toLowerCase().replace(/\s+/g, '')
 }
 
 function hashToken(token: string) {
@@ -40,7 +41,11 @@ function readCookie(request: express.Request) {
   const prefix = `${COOKIE_NAME}=`
   const part = cookies.split(';').map((cookie) => cookie.trim()).find((cookie) => cookie.startsWith(prefix))
   if (!part) return null
-  return decodeURIComponent(part.slice(prefix.length))
+  try {
+    return decodeURIComponent(part.slice(prefix.length))
+  } catch {
+    return null
+  }
 }
 
 function setSessionCookie(response: express.Response, token: string, expiresAt: Date) {
@@ -78,7 +83,7 @@ async function requireSession(request: express.Request, response: express.Respon
   return session
 }
 
-export function createApp(checkDatabase: () => Promise<void>, authStore?: AuthStore) {
+export function createApp(checkDatabase: () => Promise<void>, authStore?: AuthStore, projectStore?: ProjectStore) {
   const app = express()
 
   app.disable('x-powered-by')
@@ -156,6 +161,48 @@ export function createApp(checkDatabase: () => Promise<void>, authStore?: AuthSt
     clearSessionCookie(response)
     return response.status(204).send()
   })
+
+  if (projectStore) {
+    const projects = express.Router()
+
+    projects.use(async (request, response, next) => {
+      response.set('Cache-Control', 'no-store')
+      const session = await requireSession(request, response, authStore)
+      if (!session) return
+
+      response.locals.userId = session.user.id
+      next()
+    })
+
+    projects.post('/', async (request, response) => {
+      const name = typeof request.body?.name === 'string' ? request.body.name.trim() : ''
+      if (!name || name.includes('\0') || Array.from(name).length > 120) {
+        return response.status(400).json({ error: 'Informe um nome de projeto válido com 1 a 120 caracteres' })
+      }
+
+      const project = await projectStore.create(response.locals.userId, name)
+      return response.location(`/api/projects/${project.id}`).status(201).json({ project })
+    })
+
+    projects.get('/', async (_request, response) => {
+      const projects = await projectStore.list(response.locals.userId)
+      return response.json({ projects })
+    })
+
+    projects.get('/:projectId', async (request, response) => {
+      const project = await projectStore.find(response.locals.userId, request.params.projectId)
+      if (!project) return response.status(404).json({ error: 'Projeto não encontrado' })
+
+      return response.json({ project })
+    })
+
+    const handleProjectError: express.ErrorRequestHandler = (error, _request, response, next) => {
+      if (response.headersSent) return next(error)
+      response.status(500).json({ error: 'Não foi possível concluir a operação do projeto' })
+    }
+    projects.use(handleProjectError)
+    app.use('/api/projects', projects)
+  }
 
   return app
 }
