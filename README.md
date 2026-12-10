@@ -1,5 +1,7 @@
 # TaskFlow — Gerenciador de tarefas
 
+Projeto desenvolvido para a cadeira de Administração Avançada de Sistemas Operacionais - IFPE 2026.2
+
 O TaskFlow centraliza o trabalho de uma equipe em quadros Kanban por projeto. A proposta é acompanhar tarefas por prioridade, prazo e status e adicionar colaboradores pelo e-mail. A versão atual entrega a tela inicial e a verificação de conexão com o banco. [Planejamento do projeto](docs/planejamento.md)
 
 ## 2. Equipe
