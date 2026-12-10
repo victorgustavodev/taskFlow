@@ -16,9 +16,25 @@ const adapter = new PrismaPg({
 })
 const prisma = new PrismaClient({ adapter })
 
+const authStore = {
+  findUserByEmail: (email: string) =>
+    prisma.user.findUnique({ where: { email } }),
+  createUser: (name: string, email: string, passwordHash: string) =>
+    prisma.user.create({ data: { name, email, passwordHash } }),
+  createSession: (userId: string, tokenHash: string, expiresAt: Date) =>
+    prisma.session.create({ data: { userId, tokenHash, expiresAt } }).then(() => undefined),
+  findSessionByTokenHash: (tokenHash: string) =>
+    prisma.session.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    }),
+  deleteSessionByTokenHash: (tokenHash: string) =>
+    prisma.session.deleteMany({ where: { tokenHash } }).then(() => undefined),
+}
+
 const app = createApp(async () => {
   await prisma.$queryRaw`SELECT 1`
-})
+}, authStore)
 
 const host = process.env.HOST ?? '127.0.0.1'
 const port = Number(process.env.PORT ?? 3000)
