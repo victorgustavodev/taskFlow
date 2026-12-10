@@ -5,6 +5,13 @@ const membershipSelect = {
   role: true,
 } as const satisfies Prisma.ProjectMemberSelect
 
+const memberUserSelect = { id: true, name: true, email: true } as const satisfies Prisma.UserSelect
+const memberSelect = { user: { select: memberUserSelect }, role: true } as const satisfies Prisma.ProjectMemberSelect
+
+function toMember({ user, role }: Prisma.ProjectMemberGetPayload<{ select: typeof memberSelect }>) {
+  return { ...user, role }
+}
+
 function toProject({ project, role }: Prisma.ProjectMemberGetPayload<{ select: typeof membershipSelect }>) {
   return { ...project, role }
 }
@@ -38,6 +45,41 @@ export function createProjectStore(prisma: PrismaClient) {
         select: membershipSelect,
       })
       return membership ? toProject(membership) : null
+    },
+
+    async listMembers(userId: string, projectId: string) {
+      const project = await prisma.project.findFirst({
+        where: { id: projectId, members: { some: { userId } } },
+        select: {
+          members: {
+            select: memberSelect,
+            orderBy: [{ role: 'asc' }, { user: { name: 'asc' } }, { userId: 'asc' }],
+          },
+        },
+      })
+      return project ? project.members.map(toMember) : null
+    },
+
+    async addMember(ownerId: string, projectId: string, email: string) {
+      return prisma.$transaction(async (tx) => {
+        const requester = await tx.projectMember.findUnique({
+          where: { projectId_userId: { projectId, userId: ownerId } },
+          select: { role: true },
+        })
+        if (!requester) return { status: 'projectNotFound' } as const
+        if (requester.role !== 'OWNER') return { status: 'ownerRequired' } as const
+
+        const user = await tx.user.findUnique({ where: { email }, select: memberUserSelect })
+        if (!user) return { status: 'userNotFound' } as const
+
+        const { count } = await tx.projectMember.createMany({
+          data: { projectId, userId: user.id, role: 'MEMBER' },
+          skipDuplicates: true,
+        })
+        if (count === 0) return { status: 'alreadyMember' } as const
+
+        return { status: 'created', member: toMember({ user, role: 'MEMBER' }) } as const
+      })
     },
   }
 }

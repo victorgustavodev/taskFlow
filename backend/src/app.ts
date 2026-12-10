@@ -26,6 +26,14 @@ export type AuthStore = {
 
 const COOKIE_NAME = 'taskflow_session'
 const SESSION_DAYS = 7
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+const memberErrors = {
+  projectNotFound: { status: 404, code: 'PROJECT_NOT_FOUND', error: 'Projeto não encontrado' },
+  ownerRequired: { status: 403, code: 'OWNER_REQUIRED', error: 'Apenas o proprietário pode adicionar membros' },
+  userNotFound: { status: 404, code: 'USER_NOT_FOUND', error: 'Este e-mail ainda não possui uma conta cadastrada' },
+  alreadyMember: { status: 409, code: 'MEMBER_ALREADY_EXISTS', error: 'Esta conta já faz parte do projeto' },
+}
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase().replace(/\s+/g, '')
@@ -109,7 +117,7 @@ export function createApp(checkDatabase: () => Promise<void>, authStore?: AuthSt
     const password = typeof request.body?.password === 'string' ? request.body.password : ''
 
     if (name.length < 2) return response.status(400).json({ error: 'Informe seu nome' })
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response.status(400).json({ error: 'E-mail inválido' })
+    if (!EMAIL_PATTERN.test(email)) return response.status(400).json({ error: 'E-mail inválido' })
     if (password.length < 8) return response.status(400).json({ error: 'A senha deve ter pelo menos 8 caracteres' })
 
     try {
@@ -194,6 +202,29 @@ export function createApp(checkDatabase: () => Promise<void>, authStore?: AuthSt
       if (!project) return response.status(404).json({ error: 'Projeto não encontrado' })
 
       return response.json({ project })
+    })
+
+    projects.get('/:projectId/members', async (request, response) => {
+      const members = await projectStore.listMembers(response.locals.userId, request.params.projectId)
+      if (!members) {
+        const { status, code, error } = memberErrors.projectNotFound
+        return response.status(status).json({ code, error })
+      }
+
+      return response.json({ members })
+    })
+
+    projects.post('/:projectId/members', async (request, response) => {
+      const email = typeof request.body?.email === 'string' ? normalizeEmail(request.body.email) : ''
+      if (!EMAIL_PATTERN.test(email) || email.includes('\0')) {
+        return response.status(400).json({ code: 'INVALID_EMAIL', error: 'E-mail inválido' })
+      }
+
+      const result = await projectStore.addMember(response.locals.userId, request.params.projectId, email)
+      if (result.status === 'created') return response.status(201).json({ member: result.member })
+
+      const { status, code, error } = memberErrors[result.status]
+      return response.status(status).json({ code, error })
     })
 
     const handleProjectError: express.ErrorRequestHandler = (error, _request, response, next) => {

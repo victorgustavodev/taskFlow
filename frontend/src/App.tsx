@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Badge } from '@/components/reui/badge'
 
@@ -11,26 +11,13 @@ type User = {
 type Project = {
   id: string
   name: string
-  description: string
   createdAt: string
-  role?: 'owner' | 'member'
+  role: 'OWNER' | 'MEMBER'
 }
 
 type Page = 'projects' | 'project'
 
-const MOCK_PROJECTS_KEY = 'taskflow_mock_projects'
-
-function readMockProjects(): Project[] {
-  try {
-    return JSON.parse(localStorage.getItem(MOCK_PROJECTS_KEY) ?? '[]') as Project[]
-  } catch {
-    return []
-  }
-}
-
-function writeMockProjects(projects: Project[]) {
-  localStorage.setItem(MOCK_PROJECTS_KEY, JSON.stringify(projects))
-}
+const projectRoleLabels = { OWNER: 'Proprietário', MEMBER: 'Membro' }
 
 function getProjectIdFromHash() {
   const match = window.location.hash.match(/^#\/projects\/([^/?]+)$/)
@@ -210,22 +197,24 @@ function AuthenticatedApp({ user, onLogout }: { user: User; onLogout: () => void
 
       <div className="lg:pl-64">
         {page === 'project' && selectedProjectId ? (
-          <ProjectPage projectId={selectedProjectId} user={user} onBack={() => openProjects()} />
+          <ProjectPage key={selectedProjectId} projectId={selectedProjectId} user={user} onBack={openProjects} />
         ) : (
-          <ProjectsPage user={user} onOpenProject={openProject} />
+          <ProjectsPage onOpenProject={openProject} />
         )}
       </div>
     </main>
   )
 }
 
-function ProjectsPage({ user, onOpenProject }: { user: User; onOpenProject: (id: string) => void }) {
+function ProjectsPage({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [createError, setCreateError] = useState('')
-  const [savedDraft, setSavedDraft] = useState({ name: '', description: '' })
+  const [draftName, setDraftName] = useState('')
+  const submissionPending = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -239,13 +228,9 @@ function ProjectsPage({ user, onOpenProject }: { user: User; onOpenProject: (id:
           window.location.reload()
           return
         }
-        if (response.status === 404) {
-          if (active) setProjects(readMockProjects())
-          return
-        }
         if (!response.ok) throw new Error(await readApiError(response))
-        const data = await response.json()
-        if (active) setProjects(Array.isArray(data) ? data : data.projects ?? [])
+        const { projects }: { projects: Project[] } = await response.json()
+        if (active) setProjects(projects)
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : 'Não foi possível carregar os projetos')
       } finally {
@@ -259,48 +244,37 @@ function ProjectsPage({ user, onOpenProject }: { user: User; onOpenProject: (id:
 
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (submissionPending.current) return
+
     setCreateError('')
     const form = new FormData(event.currentTarget)
     const name = String(form.get('name') ?? '').trim()
-    const description = String(form.get('description') ?? '').trim()
-    setSavedDraft({ name, description })
-    if (!name) {
-      setCreateError('Informe o nome do projeto')
+    setDraftName(name)
+    if (!name || Array.from(name).length > 120) {
+      setCreateError('Informe um nome de projeto com 1 a 120 caracteres')
       return
     }
 
+    submissionPending.current = true
+    setSubmitting(true)
     try {
       const response = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, description }),
+        body: JSON.stringify({ name }),
       })
 
-      if (response.status === 404) {
-        const project: Project = {
-          id: `project-${crypto.randomUUID()}`,
-          name,
-          description,
-          createdAt: new Date().toISOString(),
-          role: 'owner',
-        }
-        const next = [project, ...readMockProjects()]
-        writeMockProjects(next)
-        setProjects(next)
-        setCreating(false)
-        setSavedDraft({ name: '', description: '' })
-        onOpenProject(project.id)
-        return
-      }
       if (!response.ok) throw new Error(await readApiError(response))
-      const data = await response.json()
-      const project = data.project ?? data
+      const { project }: { project: Project } = await response.json()
       setProjects((current) => [project, ...current])
       setCreating(false)
-      setSavedDraft({ name: '', description: '' })
+      setDraftName('')
       onOpenProject(project.id)
     } catch (reason) {
       setCreateError(reason instanceof Error ? reason.message : 'Não foi possível criar o projeto')
+    } finally {
+      submissionPending.current = false
+      setSubmitting(false)
     }
   }
 
@@ -359,12 +333,9 @@ function ProjectsPage({ user, onOpenProject }: { user: User; onOpenProject: (id:
                 <div className="flex size-11 items-center justify-center rounded-xl bg-[#edf5ff] text-lg font-bold text-[#2b65a8]">
                   {project.name.charAt(0).toUpperCase()}
                 </div>
-                {project.role && <Badge variant="outline" size="sm">{project.role === 'owner' ? 'Proprietário' : 'Membro'}</Badge>}
+                <Badge variant="outline" size="sm">{projectRoleLabels[project.role]}</Badge>
               </div>
               <h2 className="mt-5 truncate text-lg font-semibold">{project.name}</h2>
-              <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">
-                {project.description || 'Sem descrição'}
-              </p>
               <p className="mt-5 text-xs text-muted-foreground">
                 Criado em {new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(new Date(project.createdAt))}
               </p>
@@ -375,7 +346,7 @@ function ProjectsPage({ user, onOpenProject }: { user: User; onOpenProject: (id:
 
       {creating && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-[#182230]/35 px-4" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setCreating(false)
+          if (!submitting && event.target === event.currentTarget) setCreating(false)
         }}>
           <section role="dialog" aria-modal="true" aria-labelledby="create-project-title" className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-7">
             <div className="flex items-start justify-between gap-4">
@@ -383,40 +354,29 @@ function ProjectsPage({ user, onOpenProject }: { user: User; onOpenProject: (id:
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Novo projeto</p>
                 <h2 id="create-project-title" className="mt-1 text-2xl font-semibold">Criar projeto</h2>
               </div>
-              <button type="button" onClick={() => setCreating(false)} aria-label="Fechar" className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7]">
+              <button type="button" disabled={submitting} onClick={() => setCreating(false)} aria-label="Fechar" className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7] disabled:opacity-50">
                 ×
               </button>
             </div>
-            <form className="mt-6 space-y-4" onSubmit={createProject}>
+            <form className="mt-6 space-y-4" onSubmit={createProject} aria-busy={submitting}>
               <label className="block text-sm font-medium">
                 Nome do projeto
                 <input
                   name="name"
                   required
-                  maxLength={80}
-                  defaultValue={savedDraft.name}
+                  disabled={submitting}
+                  defaultValue={draftName}
                   placeholder="Ex.: Lançamento do produto"
                   className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
                 />
               </label>
-              <label className="block text-sm font-medium">
-                Descrição <span className="font-normal text-muted-foreground">(opcional)</span>
-                <textarea
-                  name="description"
-                  rows={4}
-                  maxLength={300}
-                  defaultValue={savedDraft.description}
-                  placeholder="Descreva o objetivo do projeto"
-                  className="mt-2 w-full resize-none rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
-                />
-              </label>
               {createError && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{createError}</p>}
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setCreating(false)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc]">
+                <button type="button" disabled={submitting} onClick={() => setCreating(false)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50">
                   Cancelar
                 </button>
-                <button type="submit" className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b]">
-                  Criar projeto
+                <button type="submit" disabled={submitting} className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b] disabled:opacity-50">
+                  {submitting ? 'Criando projeto…' : 'Criar projeto'}
                 </button>
               </div>
             </form>
@@ -441,14 +401,11 @@ function ProjectPage({ projectId, user, onBack }: { projectId: string; user: Use
       try {
         const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`)
         if (response.status === 404) {
-          const mock = readMockProjects().find((item) => item.id === projectId)
-          if (!mock) throw new Error('Projeto não encontrado ou você não tem acesso a ele')
-          if (active) setProject(mock)
-          return
+          throw new Error('Projeto não encontrado ou você não tem acesso a ele')
         }
         if (!response.ok) throw new Error(await readApiError(response))
-        const data = await response.json()
-        if (active) setProject(data.project ?? data)
+        const { project }: { project: Project } = await response.json()
+        if (active) setProject(project)
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : 'Não foi possível carregar o projeto')
       } finally {
@@ -494,9 +451,8 @@ function ProjectPage({ projectId, user, onBack }: { projectId: string; user: Use
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-2xl font-semibold">{project.name}</h2>
-                  {project.role && <Badge variant="outline" size="sm">{project.role === 'owner' ? 'Proprietário' : 'Membro'}</Badge>}
+                  <Badge variant="outline" size="sm">{projectRoleLabels[project.role]}</Badge>
                 </div>
-                <p className="mt-2 text-sm text-muted-foreground">{project.description || 'Sem descrição'}</p>
               </div>
             </div>
           </div>
