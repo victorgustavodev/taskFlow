@@ -118,7 +118,7 @@ As dependências da aplicação estão fixadas no [lockfile](package-lock.json).
    npm run dev
    ```
 
-   O schema atual começa sem modelos. O Vite anuncia a porta `5173` e o Express usa a porta `3000` por padrão.
+   O schema inclui usuários e sessões. O Vite anuncia a porta `5173` e o Express usa a porta `3000` por padrão.
 
 4. Abra [a tela inicial](http://localhost:5173). Com o banco acessível, ela mostra **API e banco conectados**. [A rota de saúde pelo proxy](http://localhost:5173/api/health) retorna HTTP 200 com `{"status":"ok","database":"up"}`. Quando a consulta falha, a rota retorna HTTP 503.
 
