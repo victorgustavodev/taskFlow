@@ -1,19 +1,34 @@
-import type { Prisma, PrismaClient } from './generated/prisma/client.js'
+import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
 
 const membershipSelect = {
-  project: { select: { id: true, name: true, createdAt: true, updatedAt: true } },
+  project: {
+    select: { id: true, name: true, createdAt: true, updatedAt: true },
+  },
   role: true,
-} as const satisfies Prisma.ProjectMemberSelect
+} as const satisfies Prisma.ProjectMemberSelect;
 
-const memberUserSelect = { id: true, name: true, email: true } as const satisfies Prisma.UserSelect
-const memberSelect = { user: { select: memberUserSelect }, role: true } as const satisfies Prisma.ProjectMemberSelect
+const memberUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+} as const satisfies Prisma.UserSelect;
+const memberSelect = {
+  user: { select: memberUserSelect },
+  role: true,
+} as const satisfies Prisma.ProjectMemberSelect;
 
-function toMember({ user, role }: Prisma.ProjectMemberGetPayload<{ select: typeof memberSelect }>) {
-  return { ...user, role }
+function toMember({
+  user,
+  role,
+}: Prisma.ProjectMemberGetPayload<{ select: typeof memberSelect }>) {
+  return { ...user, role };
 }
 
-function toProject({ project, role }: Prisma.ProjectMemberGetPayload<{ select: typeof membershipSelect }>) {
-  return { ...project, role }
+function toProject({
+  project,
+  role,
+}: Prisma.ProjectMemberGetPayload<{ select: typeof membershipSelect }>) {
+  return { ...project, role };
 }
 
 export function createProjectStore(prisma: PrismaClient) {
@@ -21,30 +36,30 @@ export function createProjectStore(prisma: PrismaClient) {
     async create(userId: string, name: string) {
       const membership = await prisma.projectMember.create({
         data: {
-          role: 'OWNER',
+          role: "OWNER",
           user: { connect: { id: userId } },
           project: { create: { name } },
         },
         select: membershipSelect,
-      })
-      return toProject(membership)
+      });
+      return toProject(membership);
     },
 
     async list(userId: string) {
       const memberships = await prisma.projectMember.findMany({
         where: { userId },
-        orderBy: [{ project: { createdAt: 'desc' } }, { projectId: 'desc' }],
+        orderBy: [{ project: { createdAt: "desc" } }, { projectId: "desc" }],
         select: membershipSelect,
-      })
-      return memberships.map(toProject)
+      });
+      return memberships.map(toProject);
     },
 
     async find(userId: string, projectId: string) {
       const membership = await prisma.projectMember.findUnique({
         where: { projectId_userId: { projectId, userId } },
         select: membershipSelect,
-      })
-      return membership ? toProject(membership) : null
+      });
+      return membership ? toProject(membership) : null;
     },
 
     async listMembers(userId: string, projectId: string) {
@@ -53,11 +68,15 @@ export function createProjectStore(prisma: PrismaClient) {
         select: {
           members: {
             select: memberSelect,
-            orderBy: [{ role: 'asc' }, { user: { name: 'asc' } }, { userId: 'asc' }],
+            orderBy: [
+              { role: "asc" },
+              { user: { name: "asc" } },
+              { userId: "asc" },
+            ],
           },
         },
-      })
-      return project ? project.members.map(toMember) : null
+      });
+      return project ? project.members.map(toMember) : null;
     },
 
     async addMember(ownerId: string, projectId: string, email: string) {
@@ -65,23 +84,30 @@ export function createProjectStore(prisma: PrismaClient) {
         const requester = await tx.projectMember.findUnique({
           where: { projectId_userId: { projectId, userId: ownerId } },
           select: { role: true },
-        })
-        if (!requester) return { status: 'projectNotFound' } as const
-        if (requester.role !== 'OWNER') return { status: 'ownerRequired' } as const
+        });
+        if (!requester) return { status: "projectNotFound" } as const;
+        if (requester.role !== "OWNER")
+          return { status: "ownerRequired" } as const;
 
-        const user = await tx.user.findUnique({ where: { email }, select: memberUserSelect })
-        if (!user) return { status: 'userNotFound' } as const
+        const user = await tx.user.findUnique({
+          where: { email },
+          select: memberUserSelect,
+        });
+        if (!user) return { status: "userNotFound" } as const;
 
         const { count } = await tx.projectMember.createMany({
-          data: { projectId, userId: user.id, role: 'MEMBER' },
+          data: { projectId, userId: user.id, role: "MEMBER" },
           skipDuplicates: true,
-        })
-        if (count === 0) return { status: 'alreadyMember' } as const
+        });
+        if (count === 0) return { status: "alreadyMember" } as const;
 
-        return { status: 'created', member: toMember({ user, role: 'MEMBER' }) } as const
-      })
+        return {
+          status: "created",
+          member: toMember({ user, role: "MEMBER" }),
+        } as const;
+      });
     },
-  }
+  };
 }
 
-export type ProjectStore = ReturnType<typeof createProjectStore>
+export type ProjectStore = ReturnType<typeof createProjectStore>;

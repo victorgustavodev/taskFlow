@@ -4,17 +4,17 @@ O TaskFlow centraliza o trabalho de uma equipe em quadros Kanban por projeto. A 
 
 ## 2. Equipe
 
-| Integrante | Responsabilidade registrada |
-| --- | --- |
-| Victor Gustavo | Full-Stack + UI/UX + DevOps
-| Izabelle Alves | Full-Stack + UI/UX + DevOps
+| Integrante     | Responsabilidade registrada |
+| -------------- | --------------------------- |
+| Victor Gustavo | Full-Stack + UI/UX + DevOps |
+| Izabelle Alves | Full-Stack + UI/UX + DevOps |
 
 ## 3. Endereços em HTTPS
 
-| Serviço | Endereço |
-| --- | --- |
-| Aplicação | URL HTTPS de produção a confirmar |
-| Grafana | Endereço e forma de acesso a confirmar |
+| Serviço   | Endereço                               |
+| --------- | -------------------------------------- |
+| Aplicação | URL HTTPS de produção a confirmar      |
+| Grafana   | Endereço e forma de acesso a confirmar |
 
 ## 4. Arquitetura
 
@@ -30,7 +30,7 @@ flowchart LR
         postgres[("PostgreSQL")]
         volume[("Volume persistente")]
         prometheus["Prometheus"]
-        grafana["Grafana"] 
+        grafana["Grafana"]
     end
     browser -->|"HTTPS :443"| nginx
     nginx -->|"/"| frontend
@@ -41,45 +41,45 @@ flowchart LR
     grafana -->|"Consulta métricas"| prometheus
 ```
 
-| Serviço | Função |
-| --- | --- |
-| Nginx | Recebe o tráfego público, termina TLS, serve o frontend e encaminha as chamadas à API |
-| Frontend | Renderiza a interface e chama a API na mesma origem |
-| Backend | Expõe a API HTTP e consulta o PostgreSQL via Prisma |
-| PostgreSQL | Armazena dados em volume persistente |
-| Prometheus | Coleta e armazena séries de métricas |
-| Grafana | Consulta o Prometheus e exibe painéis |
+| Serviço    | Função                                                                                |
+| ---------- | ------------------------------------------------------------------------------------- |
+| Nginx      | Recebe o tráfego público, termina TLS, serve o frontend e encaminha as chamadas à API |
+| Frontend   | Renderiza a interface e chama a API na mesma origem                                   |
+| Backend    | Expõe a API HTTP e consulta o PostgreSQL via Prisma                                   |
+| PostgreSQL | Armazena dados em volume persistente                                                  |
+| Prometheus | Coleta e armazena séries de métricas                                                  |
+| Grafana    | Consulta o Prometheus e exibe painéis                                                 |
 
 ## 5. Tecnologias e versões
 
 As dependências da aplicação estão fixadas no [lockfile](package-lock.json).
 
-| Tecnologia | Versão ou referência |
-| --- | --- |
-| JavaScript e TypeScript | Módulos ES, alvo ES2022 e TypeScript 5.9.3 |
-| Node.js e npm | Node.js 24.x. Ambiente consultado com Node.js 24.18.0 e npm 11.16.0 |
-| React e React DOM | 19.3.1 |
-| Vite | 8.4.2 |
-| Tailwind CSS | 4.3.5 |
-| ReUI e Base UI | Badge versionado no repositório, registro `base-nova` e Base UI 1.9.0 |
-| Express | 5.3.0 |
-| Prisma ORM e adaptador PostgreSQL | 7.10.1 |
-| Driver PostgreSQL (`pg`) | 8.23.1 |
-| PostgreSQL | 17 como referência para desenvolvimento. Versão de produção a definir |
-| ESLint | 10.16.0 |
-| Ubuntu, Docker, Compose, Nginx, Prometheus e Grafana | Versões da infraestrutura a definir |
-| Imagens base | Tags e digests a definir nos Dockerfiles e no Compose |
-| GitHub Actions, GHCR e Let's Encrypt | Serviços previstos. Revisões das actions e cliente ACME a definir |
+| Tecnologia                                           | Versão ou referência                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| JavaScript e TypeScript                              | Módulos ES, alvo ES2022 e TypeScript 5.9.3                            |
+| Node.js e npm                                        | Node.js 24.x. Ambiente consultado com Node.js 24.18.0 e npm 11.16.0   |
+| React e React DOM                                    | 19.3.1                                                                |
+| Vite                                                 | 8.4.2                                                                 |
+| Tailwind CSS                                         | 4.3.5                                                                 |
+| ReUI e Base UI                                       | Badge versionado no repositório, registro `base-nova` e Base UI 1.9.0 |
+| Express                                              | 5.3.0                                                                 |
+| Prisma ORM e adaptador PostgreSQL                    | 7.10.1                                                                |
+| Driver PostgreSQL (`pg`)                             | 8.23.1                                                                |
+| PostgreSQL                                           | 17 como referência para desenvolvimento. Versão de produção a definir |
+| ESLint                                               | 10.16.0                                                               |
+| Ubuntu, Docker, Compose, Nginx, Prometheus e Grafana | Versões da infraestrutura a definir                                   |
+| Imagens base                                         | Tags e digests a definir nos Dockerfiles e no Compose                 |
+| GitHub Actions, GHCR e Let's Encrypt                 | Serviços previstos. Revisões das actions e cliente ACME a definir     |
 
 ## 6. Pré-requisitos
 
-| Ferramenta | Quando usar |
-| --- | --- |
-| Git | Clonar o repositório. [Instalação do Git](https://git-scm.com/install/) |
-| Node.js 24 e npm | Instalar as dependências e executar a aplicação. Selecione a versão 24. [Instalação do Node.js](https://nodejs.org/en/download) |
-| PostgreSQL com `psql` | Rodar o banco local. Inclua o `psql` no PATH e mantenha o serviço ativo. [Instalação do PostgreSQL](https://www.postgresql.org/download/) |
-| WSL2 | Usar Linux no Windows. É opcional para as instruções nativas abaixo. [Instalação do WSL2](https://learn.microsoft.com/en-us/windows/wsl/install) |
-| Docker e Compose v2 | Executar a infraestrutura planejada. O Docker Desktop inclui Compose. [Instalação do Docker Compose](https://docs.docker.com/compose/install/) |
+| Ferramenta            | Quando usar                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Git                   | Clonar o repositório. [Instalação do Git](https://git-scm.com/install/)                                                                          |
+| Node.js 24 e npm      | Instalar as dependências e executar a aplicação. Selecione a versão 24. [Instalação do Node.js](https://nodejs.org/en/download)                  |
+| PostgreSQL com `psql` | Rodar o banco local. Inclua o `psql` no PATH e mantenha o serviço ativo. [Instalação do PostgreSQL](https://www.postgresql.org/download/)        |
+| WSL2                  | Usar Linux no Windows. É opcional para as instruções nativas abaixo. [Instalação do WSL2](https://learn.microsoft.com/en-us/windows/wsl/install) |
+| Docker e Compose v2   | Executar a infraestrutura planejada. O Docker Desktop inclui Compose. [Instalação do Docker Compose](https://docs.docker.com/compose/install/)   |
 
 ## 7. Como rodar em desenvolvimento
 
@@ -139,12 +139,12 @@ Copy-Item backend/.env.example backend/.env
 
 Edite `DATABASE_URL` em `backend/.env` com a senha definida no `psql`. Codifique caracteres reservados da senha para uso em URL. O Git ignora os arquivos de ambiente locais.
 
-| Variável | Arquivo | Função | Exemplo ilustrativo |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | `backend/.env` | Conexão do Prisma | `postgresql://taskflow:SENHA_LOCAL_CODIFICADA@localhost:5432/taskflow?schema=public` |
-| `HOST` | `backend/.env` | Interface em que a API escuta | `localhost` |
-| `PORT` | `backend/.env` | Porta do Express | `3000` |
-| `API_PROXY_TARGET` | `frontend/.env.local` | Destino opcional do proxy do Vite | `http://localhost:3000` |
+| Variável           | Arquivo               | Função                            | Exemplo ilustrativo                                                                  |
+| ------------------ | --------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
+| `DATABASE_URL`     | `backend/.env`        | Conexão do Prisma                 | `postgresql://taskflow:SENHA_LOCAL_CODIFICADA@localhost:5432/taskflow?schema=public` |
+| `HOST`             | `backend/.env`        | Interface em que a API escuta     | `localhost`                                                                          |
+| `PORT`             | `backend/.env`        | Porta do Express                  | `3000`                                                                               |
+| `API_PROXY_TARGET` | `frontend/.env.local` | Destino opcional do proxy do Vite | `http://localhost:3000`                                                              |
 
 Se alterar a porta ou o endereço do backend, ajuste `API_PROXY_TARGET` e reinicie o Vite.
 
@@ -165,14 +165,14 @@ Na arquitetura planejada, o Nginx serve os estáticos e encaminha a API. Os serv
 
 Fluxo previsto para o GitHub Actions. Os workflows ainda estão pendentes.
 
-| Etapa | Disparo | Ação |
-| --- | --- | --- |
-| Validação e testes | Pull request aberto ou atualizado | Executar `npm ci`, lint e testes |
-| Build | Pull request após validação | Gerar imagens de frontend e backend |
-| Integração | Pull request após build | Subir os serviços e verificar a comunicação entre as camadas |
-| Push | Após aprovação e merge na `main` | Publicar imagens versionadas no GHCR |
-| Deploy | Após publicação das imagens | Atualizar serviços na VPS e aplicar migrações quando houver |
-| Teste pós-deploy | Após atualização | Verificar HTTPS, a página inicial e `/api/health` no ambiente publicado |
+| Etapa              | Disparo                           | Ação                                                                    |
+| ------------------ | --------------------------------- | ----------------------------------------------------------------------- |
+| Validação e testes | Pull request aberto ou atualizado | Executar `npm ci`, lint e testes                                        |
+| Build              | Pull request após validação       | Gerar imagens de frontend e backend                                     |
+| Integração         | Pull request após build           | Subir os serviços e verificar a comunicação entre as camadas            |
+| Push               | Após aprovação e merge na `main`  | Publicar imagens versionadas no GHCR                                    |
+| Deploy             | Após publicação das imagens       | Atualizar serviços na VPS e aplicar migrações quando houver             |
+| Teste pós-deploy   | Após atualização                  | Verificar HTTPS, a página inicial e `/api/health` no ambiente publicado |
 
 ## 11. Testes
 
@@ -220,10 +220,10 @@ Em telas estreitas, adapte a navegação e permita rolar o quadro na horizontal 
 
 ## 15. Problemas encontrados
 
-| Erro observado | Tratamento |
-| --- | --- |
-| O README inicial usava UTF-16, e a ferramenta de edição retornou erro de UTF-8 inválido. | O arquivo foi convertido para UTF-8 antes da edição. |
-| Uma instalação com cache preferencial retornou `ETARGET` para `use-sync-external-store`. | A instalação foi repetida consultando o registro do npm e concluiu com o lockfile atualizado. |
+| Erro observado                                                                                               | Tratamento                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| O README inicial usava UTF-16, e a ferramenta de edição retornou erro de UTF-8 inválido.                     | O arquivo foi convertido para UTF-8 antes da edição.                                                                             |
+| Uma instalação com cache preferencial retornou `ETARGET` para `use-sync-external-store`.                     | A instalação foi repetida consultando o registro do npm e concluiu com o lockfile atualizado.                                    |
 | O Docker Desktop perdeu a conexão com o daemon durante o download do PostgreSQL e retornou `unexpected EOF`. | O fluxo de desenvolvimento foi documentado com PostgreSQL nativo. A verificação com um banco real ficou pendente nessa execução. |
 
 ## 16. Custos e limpeza
@@ -234,10 +234,10 @@ Para desligar uma futura instalação, desative o deploy automático e rode `doc
 
 ## 17. Contribuição de cada integrante
 
-| Integrante | Contribuição registrada |
-| --- | --- |
-| Victor Gustavo | Commit inicial e estrutura base do frontend, do backend e da rota de saúde |
-| Segundo integrante | A confirmar |
-| Terceiro integrante | A confirmar |
+| Integrante          | Contribuição registrada                                                    |
+| ------------------- | -------------------------------------------------------------------------- |
+| Victor Gustavo      | Commit inicial e estrutura base do frontend, do backend e da rota de saúde |
+| Segundo integrante  | A confirmar                                                                |
+| Terceiro integrante | A confirmar                                                                |
 
 Esta documentação acompanha o código atual. A tag `v1.0` ainda aguarda publicação.
