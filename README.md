@@ -117,7 +117,7 @@ As dependências da aplicação estão fixadas no [lockfile](package-lock.json).
    npm run dev
    ```
 
-   O schema inclui usuários e sessões. O Vite anuncia a porta `5173` e o Express usa a porta `3000` por padrão.
+   O schema inclui usuários, sessões, projetos, membros e tarefas. O Vite anuncia a porta `5173` e o Express usa a porta `3000` por padrão.
 
 4. Abra [a tela inicial](http://localhost:5173). Com o banco acessível, ela mostra **API e banco conectados**. [A rota de saúde pelo proxy](http://localhost:5173/api/health) retorna HTTP 200 com `{"status":"ok","database":"up"}`. Quando a consulta falha, a rota retorna HTTP 503.
 
@@ -184,6 +184,23 @@ npm test
 ```
 
 Os [testes HTTP](backend/test/health.test.ts) iniciam o Express em uma porta livre e simulam o resultado da consulta ao banco. Verificam HTTP 200 e 503, o corpo das duas respostas e o cabeçalho de cache da resposta de sucesso. Rodam sem Docker e sem um servidor PostgreSQL externo. Para verificar lint e compilação, execute `npm run lint` e `npm run build`.
+
+### API de tarefas
+
+As rotas exigem o cookie de sessão e aceitam o proprietário e os membros do projeto. A listagem segue a ordem de criação, da mais antiga à mais recente, com desempate pelo ID.
+
+| Método e caminho | Resposta de sucesso |
+| --- | --- |
+| `GET /api/projects/:projectId/tasks` | `200` com `{ tasks }` |
+| `POST /api/projects/:projectId/tasks` | `201` com `{ task }` |
+| `PATCH /api/projects/:projectId/tasks/:taskId` | `200` com `{ task }` |
+| `DELETE /api/projects/:projectId/tasks/:taskId` | `204` com corpo vazio |
+
+Cada tarefa retorna `id`, `projectId`, `title`, `description`, `dueDate`, `priority`, `status`, `createdAt` e `updatedAt`. O `POST` exige um `title` com pelo menos um caractere após remover espaços nas bordas. `description` aceita texto ou `null`. `dueDate` usa `AAAA-MM-DD` ou `null`. `priority` aceita `LOW`, `MEDIUM` e `HIGH`, com padrão `MEDIUM`. `status` aceita `TODO`, `IN_PROGRESS` e `DONE`, com padrão `TODO`.
+
+O `PATCH` aceita qualquer subconjunto de campos editáveis com pelo menos um campo. Envie `{ "status": "IN_PROGRESS" }` para mover uma tarefa ou `null` em `description` ou `dueDate` para limpar o campo.
+
+Dados inválidos retornam `400` com `INVALID_TASK`. Sessões ausentes ou inválidas retornam `401`. Um projeto ausente ou inacessível retorna `404` com `PROJECT_NOT_FOUND` nas rotas de coleção. Nas rotas de item, a resposta para uma tarefa ausente ou inacessível é `404` com `TASK_NOT_FOUND`.
 
 ## 12. Deploy
 

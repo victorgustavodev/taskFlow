@@ -2,6 +2,7 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
 import type { ProjectStore } from "./projects.js";
+import { createTaskRouter } from "./task-routes.js";
 
 export type AuthUser = {
   id: string;
@@ -333,6 +334,8 @@ export function createApp(
       const { status, code, error } = memberErrors[result.status];
       return response.status(status).json({ code, error });
     });
+
+    projects.use("/:projectId/tasks", createTaskRouter(projectStore.tasks));
 
     const handleProjectError: express.ErrorRequestHandler = (
       error,

@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
+import { createTaskStore } from "./tasks.js";
 
 const membershipSelect = {
   project: {
@@ -33,6 +34,8 @@ function toProject({
 
 export function createProjectStore(prisma: PrismaClient) {
   return {
+    tasks: createTaskStore(prisma),
+
     async create(userId: string, name: string) {
       const membership = await prisma.projectMember.create({
         data: {
