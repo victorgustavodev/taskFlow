@@ -180,10 +180,12 @@ Fluxo previsto para o GitHub Actions. Os workflows ainda estão pendentes.
 
 ```sh
 npm ci
-npm test
+npm run check
 ```
 
 Os [testes HTTP](backend/test/health.test.ts) iniciam o Express em uma porta livre e simulam o resultado da consulta ao banco. Verificam HTTP 200 e 503, o corpo das duas respostas e o cabeçalho de cache da resposta de sucesso. Rodam sem Docker e sem um servidor PostgreSQL externo. Para verificar lint e compilação, execute `npm run lint` e `npm run build`.
+
+O teste de aceite [de integração](backend/test/integration.test.ts) inicia a API em memória e cria três contas. Ele confirma a criação do projeto pelo proprietário, a inclusão do membro, a criação e movimentação da tarefa pelo membro e a recusa de acesso da terceira conta. O comando `npm run check` executa lint, build e todos os testes, concentrando a validação usada em pull requests.
 
 ### API de tarefas
 
