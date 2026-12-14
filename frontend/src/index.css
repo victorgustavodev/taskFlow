@@ -3,8 +3,28 @@
 @theme {
   --color-background: #f4f5f7;
   --color-foreground: #182230;
+  --color-card: #ffffff;
+  --color-card-foreground: #182230;
+  --color-primary: #2563eb;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #f1f5f9;
+  --color-secondary-foreground: #334155;
+  --color-muted: #f1f5f9;
   --color-muted-foreground: #4b5b70;
   --color-border: #dce2e9;
+  --color-ring: #2563eb;
+  --color-info: #0284c7;
+  --color-info-foreground: #0369a1;
+  --color-success: #16a34a;
+  --color-success-foreground: #15803d;
+  --color-warning: #ea580c;
+  --color-warning-foreground: #c2410c;
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #b91c1c;
+  --color-focus: #2563eb;
+  --color-focus-foreground: #1d4ed8;
+  --color-invert: #182230;
+  --color-invert-foreground: #ffffff;
 }
 
 body {
