@@ -22,9 +22,38 @@ type Member = {
   role: "OWNER" | "MEMBER";
 };
 
+type Task = {
+  id: string;
+  title: string;
+  description: string | null;
+  dueDate: string | null;
+  priority: "LOW" | "MEDIUM" | "HIGH";
+  status: "TODO" | "IN_PROGRESS" | "DONE";
+  createdAt: string;
+  updatedAt: string;
+};
+
+type TaskDraft = {
+  title: string;
+  description: string;
+  dueDate: string;
+  priority: Task["priority"];
+  status: Task["status"];
+};
+
 type Page = "projects" | "project";
 
 const projectRoleLabels = { OWNER: "Proprietário", MEMBER: "Membro" };
+const taskPriorityLabels = {
+  LOW: "Baixa",
+  MEDIUM: "Média",
+  HIGH: "Alta",
+};
+const taskStatusLabels = {
+  TODO: "A fazer",
+  IN_PROGRESS: "Em andamento",
+  DONE: "Concluída",
+};
 
 function getProjectIdFromHash() {
   const match = window.location.hash.match(/^#\/projects\/([^/?]+)$/);
@@ -582,6 +611,23 @@ function ProjectPage({
   const [memberError, setMemberError] = useState("");
   const [memberSuccess, setMemberSuccess] = useState("");
   const memberSubmissionPending = useRef(false);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loadingTasks, setLoadingTasks] = useState(true);
+  const [tasksError, setTasksError] = useState("");
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [taskDraft, setTaskDraft] = useState<TaskDraft>({
+    title: "",
+    description: "",
+    dueDate: "",
+    priority: "MEDIUM",
+    status: "TODO",
+  });
+  const [savingTask, setSavingTask] = useState(false);
+  const [taskSaveError, setTaskSaveError] = useState("");
+  const [deleteTaskTarget, setDeleteTaskTarget] = useState<Task | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
+  const [taskDeleteError, setTaskDeleteError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -591,6 +637,8 @@ function ProjectPage({
       setError("");
       setLoadingMembers(true);
       setMembersError("");
+      setLoadingTasks(true);
+      setTasksError("");
       try {
         const response = await fetch(
           `/api/projects/${encodeURIComponent(projectId)}`,
@@ -615,6 +663,16 @@ function ProjectPage({
             await membersResponse.json();
           if (active) setMembers(members);
         }
+
+        const tasksResponse = await fetch(
+          `/api/projects/${encodeURIComponent(projectId)}/tasks`,
+        );
+        if (!tasksResponse.ok) {
+          setTasksError(await readApiError(tasksResponse));
+        } else {
+          const { tasks }: { tasks: Task[] } = await tasksResponse.json();
+          if (active) setTasks(tasks);
+        }
       } catch (reason) {
         if (active)
           setError(
@@ -626,6 +684,7 @@ function ProjectPage({
         if (active) {
           setLoading(false);
           setLoadingMembers(false);
+          setLoadingTasks(false);
         }
       }
     }
@@ -707,6 +766,120 @@ function ProjectPage({
     }
   }
 
+  async function reloadTasks() {
+    setLoadingTasks(true);
+    setTasksError("");
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/tasks`,
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+      const { tasks }: { tasks: Task[] } = await response.json();
+      setTasks(tasks);
+    } catch (reason) {
+      setTasksError(
+        reason instanceof Error
+          ? reason.message
+          : "Não foi possível carregar as tarefas",
+      );
+    } finally {
+      setLoadingTasks(false);
+    }
+  }
+
+  function openCreateTask() {
+    setEditingTaskId(null);
+    setTaskDraft({
+      title: "",
+      description: "",
+      dueDate: "",
+      priority: "MEDIUM",
+      status: "TODO",
+    });
+    setTaskSaveError("");
+    setTaskModalOpen(true);
+  }
+
+  function openEditTask(task: Task) {
+    setEditingTaskId(task.id);
+    setTaskDraft({
+      title: task.title,
+      description: task.description ?? "",
+      dueDate: task.dueDate ?? "",
+      priority: task.priority,
+      status: task.status,
+    });
+    setTaskSaveError("");
+    setTaskModalOpen(true);
+  }
+
+  async function saveTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setTaskSaveError("");
+    const title = taskDraft.title.trim();
+    if (!title || Array.from(title).length > 200) {
+      setTaskSaveError("Informe um título de tarefa válido");
+      return;
+    }
+
+    setSavingTask(true);
+    try {
+      const body = {
+        title,
+        description: taskDraft.description.trim() || null,
+        dueDate: taskDraft.dueDate || null,
+        priority: taskDraft.priority,
+        status: taskDraft.status,
+      };
+      const response = await fetch(
+        editingTaskId
+          ? `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(editingTaskId)}`
+          : `/api/projects/${encodeURIComponent(projectId)}/tasks`,
+        {
+          method: editingTaskId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+
+      await reloadTasks();
+      setTaskModalOpen(false);
+    } catch (reason) {
+      setTaskSaveError(
+        reason instanceof Error
+          ? reason.message
+          : "Não foi possível salvar a tarefa",
+      );
+    } finally {
+      setSavingTask(false);
+    }
+  }
+
+  async function deleteTask() {
+    if (!deleteTaskTarget) return;
+    setDeletingTask(true);
+    setTaskDeleteError("");
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(deleteTaskTarget.id)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+
+      setDeleteTaskTarget(null);
+      await reloadTasks();
+    } catch (reason) {
+      setTaskDeleteError(
+        reason instanceof Error
+          ? reason.message
+          : "Não foi possível excluir a tarefa",
+      );
+    } finally {
+      setDeletingTask(false);
+    }
+  }
+
   return (
     <div className="mx-auto min-h-dvh max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
       <header className="flex min-h-16 items-center gap-4 border-b border-border/80">
@@ -766,6 +939,122 @@ function ProjectPage({
               </div>
             </div>
           </div>
+
+          <section
+            className="mt-5 rounded-3xl border border-border bg-white p-5 shadow-sm sm:p-6"
+            aria-labelledby="project-tasks-title"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                  Atividades
+                </p>
+                <h2
+                  id="project-tasks-title"
+                  className="mt-1 text-xl font-semibold"
+                >
+                  Tarefas
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={openCreateTask}
+                className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b]"
+              >
+                Nova tarefa
+              </button>
+            </div>
+
+            {loadingTasks ? (
+              <p className="mt-6 text-sm text-muted-foreground">
+                Carregando tarefas...
+              </p>
+            ) : tasksError ? (
+              <div
+                className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+                role="alert"
+              >
+                <p>{tasksError}</p>
+                <button
+                  type="button"
+                  onClick={reloadTasks}
+                  className="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 font-medium"
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            ) : tasks.length === 0 ? (
+              <div className="mt-6 grid min-h-48 place-items-center rounded-2xl border border-dashed border-[#cbd5e1] px-6 text-center">
+                <div>
+                  <p className="font-semibold">Nenhuma tarefa criada</p>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Crie a primeira tarefa deste projeto.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openCreateTask}
+                    className="mt-4 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc]"
+                  >
+                    Criar tarefa
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <ul className="mt-6 grid gap-3 md:grid-cols-2" aria-label="Lista de tarefas">
+                {tasks.map((task) => (
+                  <li
+                    key={task.id}
+                    className="rounded-2xl border border-border p-4 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="text-base font-semibold">{task.title}</h3>
+                      <div className="flex shrink-0 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditTask(task)}
+                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-[#f8fafc]"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTaskDeleteError("");
+                            setDeleteTaskTarget(task);
+                          }}
+                          className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          Excluir
+                        </button>
+                      </div>
+                    </div>
+                    {task.description && (
+                      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                        {task.description}
+                      </p>
+                    )}
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <Badge variant="outline" size="sm">
+                        Prioridade: {taskPriorityLabels[task.priority]}
+                      </Badge>
+                      <Badge variant="outline" size="sm">
+                        {taskStatusLabels[task.status]}
+                      </Badge>
+                      {task.dueDate && (
+                        <Badge variant="outline" size="sm">
+                          Prazo:{" "}
+                          {new Intl.DateTimeFormat("pt-BR", {
+                            dateStyle: "short",
+                            timeZone: "UTC",
+                          }).format(new Date(`${task.dueDate}T00:00:00.000Z`))}
+                        </Badge>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <section
             className="mt-5 rounded-3xl border border-border bg-white p-5 shadow-sm sm:p-6"
@@ -879,6 +1168,220 @@ function ProjectPage({
               </ul>
             )}
           </section>
+
+          {taskModalOpen && (
+            <div
+              className="fixed inset-0 z-50 grid place-items-center bg-[#182230]/35 px-4"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (!savingTask && event.target === event.currentTarget)
+                  setTaskModalOpen(false);
+              }}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="task-form-title"
+                className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                      {editingTaskId ? "Editar tarefa" : "Nova tarefa"}
+                    </p>
+                    <h2
+                      id="task-form-title"
+                      className="mt-1 text-2xl font-semibold"
+                    >
+                      {editingTaskId ? "Atualizar tarefa" : "Criar tarefa"}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingTask}
+                    onClick={() => setTaskModalOpen(false)}
+                    aria-label="Fechar"
+                    className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7] disabled:opacity-50"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <form
+                  className="mt-6 space-y-4"
+                  onSubmit={saveTask}
+                  aria-busy={savingTask}
+                >
+                  <label className="block text-sm font-medium">
+                    Título
+                    <input
+                      required
+                      disabled={savingTask}
+                      value={taskDraft.title}
+                      onChange={(event) =>
+                        setTaskDraft((draft) => ({
+                          ...draft,
+                          title: event.target.value,
+                        }))
+                      }
+                      placeholder="Ex.: Revisar proposta"
+                      className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Descrição
+                    <textarea
+                      rows={3}
+                      disabled={savingTask}
+                      value={taskDraft.description}
+                      onChange={(event) =>
+                        setTaskDraft((draft) => ({
+                          ...draft,
+                          description: event.target.value,
+                        }))
+                      }
+                      placeholder="Detalhes opcionais"
+                      className="mt-2 w-full resize-y rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                    />
+                  </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block text-sm font-medium">
+                      Prazo
+                      <input
+                        type="date"
+                        disabled={savingTask}
+                        value={taskDraft.dueDate}
+                        onChange={(event) =>
+                          setTaskDraft((draft) => ({
+                            ...draft,
+                            dueDate: event.target.value,
+                          }))
+                        }
+                        className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                      />
+                    </label>
+                    <label className="block text-sm font-medium">
+                      Prioridade
+                      <select
+                        disabled={savingTask}
+                        value={taskDraft.priority}
+                        onChange={(event) =>
+                          setTaskDraft((draft) => ({
+                            ...draft,
+                            priority: event.target.value as Task["priority"],
+                          }))
+                        }
+                        className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                      >
+                        <option value="LOW">Baixa</option>
+                        <option value="MEDIUM">Média</option>
+                        <option value="HIGH">Alta</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="block text-sm font-medium">
+                    Status
+                    <select
+                      disabled={savingTask}
+                      value={taskDraft.status}
+                      onChange={(event) =>
+                        setTaskDraft((draft) => ({
+                          ...draft,
+                          status: event.target.value as Task["status"],
+                        }))
+                      }
+                      className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                    >
+                      <option value="TODO">A fazer</option>
+                      <option value="IN_PROGRESS">Em andamento</option>
+                      <option value="DONE">Concluída</option>
+                    </select>
+                  </label>
+
+                  {taskSaveError && (
+                    <p
+                      role="alert"
+                      className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+                    >
+                      {taskSaveError}
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={savingTask}
+                      onClick={() => setTaskModalOpen(false)}
+                      className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingTask}
+                      className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b] disabled:opacity-50"
+                    >
+                      {savingTask
+                        ? "Salvando…"
+                        : editingTaskId
+                          ? "Salvar alterações"
+                          : "Criar tarefa"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {deleteTaskTarget && (
+            <div
+              className="fixed inset-0 z-50 grid place-items-center bg-[#182230]/35 px-4"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (!deletingTask && event.target === event.currentTarget)
+                  setDeleteTaskTarget(null);
+              }}
+            >
+              <section
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="delete-task-title"
+                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+              >
+                <h2 id="delete-task-title" className="text-xl font-semibold">
+                  Excluir tarefa?
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  "{deleteTaskTarget.title}" será excluída permanentemente.
+                </p>
+                {taskDeleteError && (
+                  <p
+                    role="alert"
+                    className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+                  >
+                    {taskDeleteError}
+                  </p>
+                )}
+                <div className="mt-6 flex justify-end gap-3">
+                  <button
+                    type="button"
+                    disabled={deletingTask}
+                    onClick={() => setDeleteTaskTarget(null)}
+                    className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingTask}
+                    onClick={deleteTask}
+                    className="rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+                  >
+                    {deletingTask ? "Excluindo…" : "Excluir"}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
         </section>
       ) : null}
     </div>
