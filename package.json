@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "build": "npm run build -w backend && npm run build -w frontend",
     "test": "npm run test -w backend",
+    "check": "npm run lint && npm run build && npm run test",
     "db:generate": "npm run db:generate -w backend",
     "db:migrate": "npm run db:migrate -w backend --",
     "db:deploy": "npm run db:deploy -w backend"
