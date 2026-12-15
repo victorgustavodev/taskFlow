@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/reui/badge";
 import type { KanbanCommitMeta } from "@/components/reui/kanban";
+import { AuthScreen } from "@/components/AuthScreen";
 import {
   DEFAULT_COLUMNS,
   PriorityBadge,
@@ -128,6 +129,7 @@ export function App() {
   const [loadingUser, setLoadingUser] = useState(true);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [authError, setAuthError] = useState("");
+  const [submittingAuth, setSubmittingAuth] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -140,28 +142,33 @@ export function App() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAuthError("");
-    const form = new FormData(event.currentTarget);
-    const body = {
-      name: String(form.get("name") ?? ""),
-      email: String(form.get("email") ?? ""),
-      password: String(form.get("password") ?? ""),
-    };
-    const response = await fetch(
-      `/api/auth/${mode === "register" ? "register" : "login"}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    );
-    const data = await response
-      .json()
-      .catch(() => ({ error: "Não foi possível concluir a operação" }));
-    if (!response.ok) {
-      setAuthError(data.error ?? "Não foi possível concluir a operação");
-      return;
+    setSubmittingAuth(true);
+    try {
+      const form = new FormData(event.currentTarget);
+      const body = {
+        name: String(form.get("name") ?? ""),
+        email: String(form.get("email") ?? ""),
+        password: String(form.get("password") ?? ""),
+      };
+      const response = await fetch(
+        `/api/auth/${mode === "register" ? "register" : "login"}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      const data = await response
+        .json()
+        .catch(() => ({ error: "Não foi possível concluir a operação" }));
+      if (!response.ok) {
+        setAuthError(data.error ?? "Não foi possível concluir a operação");
+        return;
+      }
+      setUser(data.user);
+    } finally {
+      setSubmittingAuth(false);
     }
-    setUser(data.user);
   }
 
   async function logout() {
@@ -180,89 +187,17 @@ export function App() {
 
   if (!user) {
     return (
-      <main className="relative grid min-h-dvh place-items-center bg-background px-6 py-12">
-        <div className="absolute top-5 right-5">
-          <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
-        </div>
-        <section className="w-full max-w-md rounded-3xl border border-border bg-card p-7 shadow-sm sm:p-9">
-          <div className="mb-8">
-            <div className="mb-5 flex size-11 items-center justify-center rounded-xl bg-primary text-xl font-bold text-primary-foreground">
-              T
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight">TaskFlow</h1>
-            <p className="mt-2 text-muted-foreground">
-              {mode === "login"
-                ? "Entre na sua conta para continuar."
-                : "Crie sua conta para organizar os projetos."}
-            </p>
-          </div>
-
-          <form className="space-y-4" onSubmit={submit}>
-            {mode === "register" && (
-              <label className="block text-sm font-medium">
-                Nome
-                <input
-                  name="name"
-                  autoComplete="name"
-                  required
-                  minLength={2}
-                  className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                />
-              </label>
-            )}
-            <label className="block text-sm font-medium">
-              E-mail
-              <input
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-            </label>
-            <label className="block text-sm font-medium">
-              Senha
-              <input
-                name="password"
-                type="password"
-                autoComplete={
-                  mode === "login" ? "current-password" : "new-password"
-                }
-                required
-                minLength={mode === "register" ? 8 : 1}
-                className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-            </label>
-            {authError && (
-              <p
-                role="alert"
-                className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"
-              >
-                {authError}
-              </p>
-            )}
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground transition hover:bg-primary/90"
-            >
-              {mode === "login" ? "Entrar" : "Criar conta"}
-            </button>
-          </form>
-
-          <button
-            type="button"
-            className="mt-5 w-full text-sm font-medium text-muted-foreground hover:text-foreground"
-            onClick={() => {
-              setMode(mode === "login" ? "register" : "login");
-              setAuthError("");
-            }}
-          >
-            {mode === "login"
-              ? "Não tem conta? Criar conta"
-              : "Já tem conta? Entrar"}
-          </button>
-        </section>
-      </main>
+      <AuthScreen
+        mode={mode}
+        authError={authError}
+        submitting={submittingAuth}
+        onModeChange={(nextMode) => {
+          setMode(nextMode);
+          setAuthError("");
+        }}
+        onSubmit={submit}
+        themeToggle={<ThemeToggleButton theme={theme} onToggle={toggleTheme} />}
+      />
     );
   }
 
