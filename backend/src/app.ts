@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
 import type { ProjectStore } from "./projects.js";
 import { createTaskRouter } from "./task-routes.js";
+import { metricsMiddleware, renderMetrics } from "./metrics.js";
 
 export type AuthUser = {
   id: string;
@@ -84,12 +85,18 @@ function readCookie(request: express.Request) {
   }
 }
 
+function isCookieSecure() {
+  if (process.env.COOKIE_SECURE === "true") return true;
+  if (process.env.COOKIE_SECURE === "false") return false;
+  return process.env.NODE_ENV === "production";
+}
+
 function setSessionCookie(
   response: express.Response,
   token: string,
   expiresAt: Date,
 ) {
-  const secure = process.env.NODE_ENV === "production";
+  const secure = isCookieSecure();
   response.setHeader(
     "Set-Cookie",
     `${COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_DAYS * 24 * 60 * 60}${secure ? "; Secure" : ""}`,
@@ -98,7 +105,7 @@ function setSessionCookie(
 }
 
 function clearSessionCookie(response: express.Response) {
-  const secure = process.env.NODE_ENV === "production";
+  const secure = isCookieSecure();
   response.setHeader(
     "Set-Cookie",
     `${COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`,
@@ -139,6 +146,9 @@ export function createApp(
   app.disable("x-powered-by");
   app.use(express.json());
   app.set("trust proxy", 1);
+  app.use(metricsMiddleware);
+
+  app.get("/metrics", renderMetrics);
 
   app.get("/api/health", async (_request, response) => {
     response.set("Cache-Control", "no-store");
