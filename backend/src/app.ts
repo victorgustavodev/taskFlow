@@ -2,6 +2,7 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
 import type { ProjectStore } from "./projects.js";
+import { createColumnRouter } from "./column-routes.js";
 import { createTaskRouter } from "./task-routes.js";
 import { metricsMiddleware, renderMetrics } from "./metrics.js";
 
@@ -345,6 +346,7 @@ export function createApp(
       return response.status(status).json({ code, error });
     });
 
+    projects.use("/:projectId/columns", createColumnRouter(projectStore.columns));
     projects.use("/:projectId/tasks", createTaskRouter(projectStore.tasks));
 
     const handleProjectError: express.ErrorRequestHandler = (

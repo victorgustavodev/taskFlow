@@ -14,12 +14,13 @@ import {
 import { Badge } from "@/components/reui/badge";
 import type { KanbanCommitMeta } from "@/components/reui/kanban";
 import {
+  DEFAULT_COLUMNS,
   PriorityBadge,
-  TASK_STATUS_ORDER,
   TaskKanbanBoard,
   formatTaskDueDate,
-  groupTasksByStatus,
-  taskStatusLabels,
+  groupTasksByColumns,
+  type ColumnColor,
+  type KanbanColumnDef,
   type TaskColumns,
   type TaskItem,
   type TaskPriority,
@@ -618,9 +619,16 @@ function ProjectPage({
   const [memberSuccess, setMemberSuccess] = useState("");
   const memberSubmissionPending = useRef(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [columnDefs, setColumnDefs] =
+    useState<KanbanColumnDef[]>(DEFAULT_COLUMNS);
   const [boardColumns, setBoardColumns] = useState<TaskColumns>(() =>
-    groupTasksByStatus([]),
+    groupTasksByColumns([], DEFAULT_COLUMNS),
   );
+  const [columnModalOpen, setColumnModalOpen] = useState(false);
+  const [columnTitle, setColumnTitle] = useState("");
+  const [columnColor, setColumnColor] = useState<ColumnColor>("secondary");
+  const [savingColumn, setSavingColumn] = useState(false);
+  const [columnSaveError, setColumnSaveError] = useState("");
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "ALL">(
@@ -680,16 +688,26 @@ function ProjectPage({
           if (active) setMembers(members);
         }
 
-        const tasksResponse = await fetch(
-          `/api/projects/${encodeURIComponent(projectId)}/tasks`,
-        );
+        const [columnsResponse, tasksResponse] = await Promise.all([
+          fetch(`/api/projects/${encodeURIComponent(projectId)}/columns`),
+          fetch(`/api/projects/${encodeURIComponent(projectId)}/tasks`),
+        ]);
+
+        let nextColumns = DEFAULT_COLUMNS;
+        if (columnsResponse.ok) {
+          const { columns }: { columns: KanbanColumnDef[] } =
+            await columnsResponse.json();
+          if (columns.length > 0) nextColumns = columns;
+        }
+        if (active) setColumnDefs(nextColumns);
+
         if (!tasksResponse.ok) {
           setTasksError(await readApiError(tasksResponse));
         } else {
           const { tasks }: { tasks: Task[] } = await tasksResponse.json();
           if (active) {
             setTasks(tasks);
-            setBoardColumns(groupTasksByStatus(tasks));
+            setBoardColumns(groupTasksByColumns(tasks, nextColumns));
           }
         }
       } catch (reason) {
@@ -795,7 +813,7 @@ function ProjectPage({
       if (!response.ok) throw new Error(await readApiError(response));
       const { tasks }: { tasks: Task[] } = await response.json();
       setTasks(tasks);
-      setBoardColumns(groupTasksByStatus(tasks));
+      setBoardColumns(groupTasksByColumns(tasks, columnDefs));
     } catch (reason) {
       setTasksError(
         reason instanceof Error
@@ -827,32 +845,35 @@ function ProjectPage({
 
   const visibleColumns = useMemo<TaskColumns>(() => {
     if (!isFiltered) return boardColumns;
-    return {
-      TODO: boardColumns.TODO.filter(matchesTaskFilter),
-      IN_PROGRESS: boardColumns.IN_PROGRESS.filter(matchesTaskFilter),
-      DONE: boardColumns.DONE.filter(matchesTaskFilter),
-    };
-  }, [boardColumns, isFiltered, matchesTaskFilter]);
+    const filtered: TaskColumns = {};
+    for (const col of columnDefs) {
+      filtered[col.key] = (boardColumns[col.key] ?? []).filter(
+        matchesTaskFilter,
+      );
+    }
+    return filtered;
+  }, [boardColumns, columnDefs, isFiltered, matchesTaskFilter]);
+
+  function mergeFilteredBoard(
+    current: TaskColumns,
+    nextVisible: TaskColumns,
+  ): TaskColumns {
+    const merged: TaskColumns = {};
+    for (const col of columnDefs) {
+      merged[col.key] = [
+        ...(nextVisible[col.key] ?? []),
+        ...(current[col.key] ?? []).filter((task) => !matchesTaskFilter(task)),
+      ];
+    }
+    return merged;
+  }
 
   function handleKanbanColumnsChange(nextVisible: TaskColumns) {
     if (!isFiltered) {
       setBoardColumns(nextVisible);
       return;
     }
-    setBoardColumns((current) => ({
-      TODO: [
-        ...nextVisible.TODO,
-        ...current.TODO.filter((task) => !matchesTaskFilter(task)),
-      ],
-      IN_PROGRESS: [
-        ...nextVisible.IN_PROGRESS,
-        ...current.IN_PROGRESS.filter((task) => !matchesTaskFilter(task)),
-      ],
-      DONE: [
-        ...nextVisible.DONE,
-        ...current.DONE.filter((task) => !matchesTaskFilter(task)),
-      ],
-    }));
+    setBoardColumns((current) => mergeFilteredBoard(current, nextVisible));
   }
 
   async function handleKanbanCommit(
@@ -866,7 +887,7 @@ function ProjectPage({
     const targetStatus = meta.overContainer as TaskStatus;
 
     if (
-      !TASK_STATUS_ORDER.includes(targetStatus) ||
+      !columnDefs.some((col) => col.key === targetStatus) ||
       previousStatus === targetStatus
     ) {
       return;
@@ -881,26 +902,13 @@ function ProjectPage({
       );
 
     setBoardColumns((current) => {
-      const merged: TaskColumns = isFiltered
-        ? {
-            TODO: [
-              ...nextVisible.TODO,
-              ...current.TODO.filter((task) => !matchesTaskFilter(task)),
-            ],
-            IN_PROGRESS: [
-              ...nextVisible.IN_PROGRESS,
-              ...current.IN_PROGRESS.filter((task) => !matchesTaskFilter(task)),
-            ],
-            DONE: [
-              ...nextVisible.DONE,
-              ...current.DONE.filter((task) => !matchesTaskFilter(task)),
-            ],
-          }
+      const merged = isFiltered
+        ? mergeFilteredBoard(current, nextVisible)
         : nextVisible;
 
       return {
         ...merged,
-        [targetStatus]: applyStatusToColumn(merged[targetStatus]),
+        [targetStatus]: applyStatusToColumn(merged[targetStatus] ?? []),
       };
     });
 
@@ -920,12 +928,11 @@ function ProjectPage({
         const nextTasks = currentTasks.map((task) =>
           task.id === confirmedTask.id ? confirmedTask : task,
         );
-        setBoardColumns(groupTasksByStatus(nextTasks));
+        setBoardColumns(groupTasksByColumns(nextTasks, columnDefs));
         return nextTasks;
       });
     } catch (reason) {
-      // Restaura o estado confirmado pelo servidor caso a gravação falhe
-      setBoardColumns(groupTasksByStatus(tasks));
+      setBoardColumns(groupTasksByColumns(tasks, columnDefs));
       setBoardMoveError(
         reason instanceof Error
           ? `Não foi possível mover a tarefa: ${reason.message}. O quadro foi restaurado.`
@@ -933,6 +940,75 @@ function ProjectPage({
       );
     } finally {
       setMovingTaskId(null);
+    }
+  }
+
+  function openCreateColumn() {
+    setColumnTitle("");
+    setColumnColor("secondary");
+    setColumnSaveError("");
+    setColumnModalOpen(true);
+  }
+
+  async function saveColumn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setColumnSaveError("");
+    const title = columnTitle.trim();
+    if (!title || Array.from(title).length > 60) {
+      setColumnSaveError("Informe um nome de coluna com 1 a 60 caracteres");
+      return;
+    }
+
+    setSavingColumn(true);
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/columns`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, color: columnColor }),
+        },
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+      const { column }: { column: KanbanColumnDef } = await response.json();
+
+      setColumnDefs((current) => [...current, column]);
+      setBoardColumns((current) => ({ ...current, [column.key]: [] }));
+      setColumnModalOpen(false);
+    } catch (reason) {
+      setColumnSaveError(
+        reason instanceof Error
+          ? reason.message
+          : "Não foi possível criar a coluna",
+      );
+    } finally {
+      setSavingColumn(false);
+    }
+  }
+
+  async function deleteColumn(column: KanbanColumnDef) {
+    setBoardMoveError("");
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/columns/${encodeURIComponent(column.id)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+      const { fallbackKey }: { fallbackKey: string } = await response.json();
+
+      const nextDefs = columnDefs.filter((item) => item.id !== column.id);
+      const nextTasks = tasks.map((task) =>
+        task.status === column.key ? { ...task, status: fallbackKey } : task,
+      );
+      setColumnDefs(nextDefs);
+      setTasks(nextTasks);
+      setBoardColumns(groupTasksByColumns(nextTasks, nextDefs));
+    } catch (reason) {
+      setBoardMoveError(
+        reason instanceof Error
+          ? reason.message
+          : "Não foi possível remover a coluna",
+      );
     }
   }
 
@@ -1226,6 +1302,24 @@ function ProjectPage({
                   Tentar novamente
                 </button>
               </div>
+            ) : viewMode === "kanban" ? (
+              <div className="mt-5">
+                <TaskKanbanBoard
+                  columnDefs={columnDefs}
+                  columns={visibleColumns}
+                  onColumnsChange={handleKanbanColumnsChange}
+                  onCommitMove={handleKanbanCommit}
+                  onCreateInColumn={(status) => openCreateTask(status)}
+                  onCreateColumn={openCreateColumn}
+                  onDeleteColumn={deleteColumn}
+                  onEditTask={openEditTask}
+                  onDeleteTask={(task) => {
+                    setTaskDeleteError("");
+                    setDeleteTaskTarget(task);
+                  }}
+                  disabled={movingTaskId !== null}
+                />
+              </div>
             ) : tasks.length === 0 ? (
               <div className="mt-6 grid min-h-48 place-items-center rounded-2xl border border-dashed border-[#cbd5e1] px-6 text-center">
                 <div>
@@ -1241,21 +1335,6 @@ function ProjectPage({
                     Criar tarefa
                   </button>
                 </div>
-              </div>
-            ) : viewMode === "kanban" ? (
-              <div className="mt-5">
-                <TaskKanbanBoard
-                  columns={visibleColumns}
-                  onColumnsChange={handleKanbanColumnsChange}
-                  onCommitMove={handleKanbanCommit}
-                  onCreateInColumn={(status) => openCreateTask(status)}
-                  onEditTask={openEditTask}
-                  onDeleteTask={(task) => {
-                    setTaskDeleteError("");
-                    setDeleteTaskTarget(task);
-                  }}
-                  disabled={movingTaskId !== null}
-                />
               </div>
             ) : (
               <ul
@@ -1297,7 +1376,8 @@ function ProjectPage({
                     <div className="mt-4 flex flex-wrap gap-2">
                       <PriorityBadge priority={task.priority} />
                       <Badge variant="outline" size="sm">
-                        {taskStatusLabels[task.status]}
+                        {columnDefs.find((col) => col.key === task.status)
+                          ?.title ?? task.status}
                       </Badge>
                       {task.dueDate && (
                         <Badge variant="outline" size="sm">
@@ -1548,9 +1628,11 @@ function ProjectPage({
                       }
                       className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
                     >
-                      <option value="TODO">A fazer</option>
-                      <option value="IN_PROGRESS">Em andamento</option>
-                      <option value="DONE">Concluída</option>
+                      {columnDefs.map((col) => (
+                        <option key={col.key} value={col.key}>
+                          {col.title}
+                        </option>
+                      ))}
                     </select>
                   </label>
 
@@ -1581,6 +1663,111 @@ function ProjectPage({
                         : editingTaskId
                           ? "Salvar alterações"
                           : "Criar tarefa"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {columnModalOpen && (
+            <div
+              className="fixed inset-0 z-50 grid place-items-center bg-[#182230]/35 px-4"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (!savingColumn && event.target === event.currentTarget)
+                  setColumnModalOpen(false);
+              }}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="column-form-title"
+                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                      Quadro Kanban
+                    </p>
+                    <h2
+                      id="column-form-title"
+                      className="mt-1 text-xl font-semibold"
+                    >
+                      Nova coluna
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingColumn}
+                    onClick={() => setColumnModalOpen(false)}
+                    aria-label="Fechar"
+                    className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7] disabled:opacity-50"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <form
+                  className="mt-5 space-y-4"
+                  onSubmit={saveColumn}
+                  aria-busy={savingColumn}
+                >
+                  <label className="block text-sm font-medium">
+                    Nome da coluna
+                    <input
+                      required
+                      maxLength={60}
+                      disabled={savingColumn}
+                      value={columnTitle}
+                      onChange={(event) => setColumnTitle(event.target.value)}
+                      placeholder="Ex.: Em revisão"
+                      className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    />
+                  </label>
+
+                  <label className="block text-sm font-medium">
+                    Cor da etiqueta
+                    <select
+                      disabled={savingColumn}
+                      value={columnColor}
+                      onChange={(event) =>
+                        setColumnColor(event.target.value as ColumnColor)
+                      }
+                      className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    >
+                      <option value="secondary">Cinza</option>
+                      <option value="info">Azul</option>
+                      <option value="success">Verde</option>
+                      <option value="warning">Laranja</option>
+                      <option value="destructive">Vermelho</option>
+                    </select>
+                  </label>
+
+                  {columnSaveError && (
+                    <p
+                      role="alert"
+                      className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+                    >
+                      {columnSaveError}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={savingColumn}
+                      onClick={() => setColumnModalOpen(false)}
+                      className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingColumn}
+                      className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      {savingColumn ? "Criando…" : "Criar coluna"}
                     </button>
                   </div>
                 </form>
