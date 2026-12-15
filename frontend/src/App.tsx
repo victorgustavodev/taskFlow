@@ -6,8 +6,10 @@ import {
   KanbanSquare,
   List,
   LogOut,
+  Moon,
   Plus,
   Search,
+  Sun,
   Users,
   X,
 } from "lucide-react";
@@ -71,7 +73,57 @@ async function readApiError(response: Response) {
   return data?.error ?? data?.message ?? "Não foi possível concluir a operação";
 }
 
+function useTheme() {
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    document.documentElement.classList.contains("dark") ? "dark" : "light",
+  );
+
+  function toggleTheme() {
+    setTheme((current) => {
+      const next = current === "dark" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", next === "dark");
+      try {
+        localStorage.setItem("taskflow_theme", next);
+      } catch {
+        // Ignora erro de armazenamento privado
+      }
+      return next;
+    });
+  }
+
+  return { theme, toggleTheme };
+}
+
+function ThemeToggleButton({
+  theme,
+  onToggle,
+  showLabel = false,
+}: {
+  theme: "light" | "dark";
+  onToggle: () => void;
+  showLabel?: boolean;
+}) {
+  const isDark = theme === "dark";
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
+      title={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
+      className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+    >
+      {isDark ? (
+        <Sun className="size-4 text-amber-400" aria-hidden="true" />
+      ) : (
+        <Moon className="size-4 text-muted-foreground" aria-hidden="true" />
+      )}
+      {showLabel && <span>{isDark ? "Modo claro" : "Modo escuro"}</span>}
+    </button>
+  );
+}
+
 export function App() {
+  const { theme, toggleTheme } = useTheme();
   const [user, setUser] = useState<User | null>(null);
   const [loadingUser, setLoadingUser] = useState(true);
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -128,10 +180,13 @@ export function App() {
 
   if (!user) {
     return (
-      <main className="grid min-h-dvh place-items-center px-6 py-12">
-        <section className="w-full max-w-md rounded-3xl border border-border bg-white p-7 shadow-sm sm:p-9">
+      <main className="relative grid min-h-dvh place-items-center bg-background px-6 py-12">
+        <div className="absolute top-5 right-5">
+          <ThemeToggleButton theme={theme} onToggle={toggleTheme} />
+        </div>
+        <section className="w-full max-w-md rounded-3xl border border-border bg-card p-7 shadow-sm sm:p-9">
           <div className="mb-8">
-            <div className="mb-5 flex size-11 items-center justify-center rounded-xl bg-[#182230] text-xl font-bold text-white">
+            <div className="mb-5 flex size-11 items-center justify-center rounded-xl bg-primary text-xl font-bold text-primary-foreground">
               T
             </div>
             <h1 className="text-3xl font-semibold tracking-tight">TaskFlow</h1>
@@ -151,7 +206,7 @@ export function App() {
                   autoComplete="name"
                   required
                   minLength={2}
-                  className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                  className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
               </label>
             )}
@@ -162,7 +217,7 @@ export function App() {
                 type="email"
                 autoComplete="email"
                 required
-                className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </label>
             <label className="block text-sm font-medium">
@@ -175,20 +230,20 @@ export function App() {
                 }
                 required
                 minLength={mode === "register" ? 8 : 1}
-                className="mt-2 w-full rounded-xl border border-border px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </label>
             {authError && (
               <p
                 role="alert"
-                className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
+                className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"
               >
                 {authError}
               </p>
             )}
             <button
               type="submit"
-              className="w-full rounded-xl bg-[#182230] px-4 py-3 font-semibold text-white transition hover:bg-[#29384b]"
+              className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground transition hover:bg-primary/90"
             >
               {mode === "login" ? "Entrar" : "Criar conta"}
             </button>
@@ -196,7 +251,7 @@ export function App() {
 
           <button
             type="button"
-            className="mt-5 w-full text-sm font-medium text-[#4b5b70] hover:text-[#182230]"
+            className="mt-5 w-full text-sm font-medium text-muted-foreground hover:text-foreground"
             onClick={() => {
               setMode(mode === "login" ? "register" : "login");
               setAuthError("");
@@ -211,15 +266,26 @@ export function App() {
     );
   }
 
-  return <AuthenticatedApp user={user} onLogout={logout} />;
+  return (
+    <AuthenticatedApp
+      user={user}
+      onLogout={logout}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+    />
+  );
 }
 
 function AuthenticatedApp({
   user,
   onLogout,
+  theme,
+  onToggleTheme,
 }: {
   user: User;
   onLogout: () => void;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
 }) {
   const [page, setPage] = useState<Page>(
     getProjectIdFromHash() ? "project" : "projects",
@@ -247,29 +313,32 @@ function AuthenticatedApp({
   }
 
   return (
-    <main className="min-h-dvh bg-[#f4f5f7]">
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-white px-5 lg:hidden">
+    <main className="min-h-dvh bg-background">
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card px-5 lg:hidden">
         <button
           type="button"
           onClick={openProjects}
           className="flex items-center gap-2"
         >
-          <div className="flex size-9 items-center justify-center rounded-lg bg-[#182230] text-sm font-bold text-white">
+          <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
             T
           </div>
           <span className="font-semibold">TaskFlow</span>
         </button>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-        >
-          Sair
-        </button>
+        <div className="flex items-center gap-2">
+          <ThemeToggleButton theme={theme} onToggle={onToggleTheme} />
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+          >
+            Sair
+          </button>
+        </div>
       </header>
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-border bg-white lg:flex lg:flex-col">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-border bg-card lg:flex lg:flex-col">
         <div className="flex h-20 items-center gap-3 px-6">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-[#182230] text-lg font-bold text-white">
+          <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
             T
           </div>
           <span className="text-xl font-semibold">TaskFlow</span>
@@ -278,7 +347,7 @@ function AuthenticatedApp({
           <button
             type="button"
             onClick={openProjects}
-            className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium ${page === "projects" ? "bg-[#edf5ff] text-[#1d64b8]" : "text-[#4b5b70] hover:bg-[#f4f6f8]"}`}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium ${page === "projects" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
           >
             <span
               aria-hidden="true"
@@ -292,9 +361,9 @@ function AuthenticatedApp({
             Projetos
           </button>
         </nav>
-        <div className="border-t border-border p-4">
-          <div className="mb-3 flex items-center gap-3 px-1">
-            <div className="flex size-9 items-center justify-center rounded-full bg-[#dde8f5] text-sm font-semibold text-[#31536f]">
+        <div className="space-y-3 border-t border-border p-4">
+          <div className="flex items-center gap-3 px-1">
+            <div className="flex size-9 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
               {user.name.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -304,14 +373,17 @@ function AuthenticatedApp({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-[#f8fafc]"
-          >
-            <LogOut className="size-4 text-muted-foreground" aria-hidden="true" />
-            Sair
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <ThemeToggleButton theme={theme} onToggle={onToggleTheme} showLabel />
+            <button
+              type="button"
+              onClick={onLogout}
+              className="flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+            >
+              <LogOut className="size-4 text-muted-foreground" aria-hidden="true" />
+              Sair
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -432,14 +504,14 @@ function ProjectsPage({
             setCreateError("");
             setCreating(true);
           }}
-          className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#29384b]"
+          className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90"
         >
           Novo projeto
         </button>
       </header>
 
       {loading ? (
-        <div className="mt-8 grid min-h-64 place-items-center rounded-2xl border border-border bg-white">
+        <div className="mt-8 grid min-h-64 place-items-center rounded-2xl border border-border bg-card">
           <p className="text-sm text-muted-foreground">
             Carregando projetos...
           </p>
@@ -454,15 +526,15 @@ function ProjectsPage({
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-4 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium"
+            className="mt-4 rounded-lg border border-red-200 bg-card px-3 py-2 text-sm font-medium"
           >
             Tentar novamente
           </button>
         </div>
       ) : projects.length === 0 ? (
-        <section className="mt-8 grid min-h-[420px] place-items-center rounded-3xl border border-dashed border-[#cbd5e1] bg-white px-6 text-center">
+        <section className="mt-8 grid min-h-[420px] place-items-center rounded-3xl border border-dashed border-[#cbd5e1] bg-card px-6 text-center">
           <div className="max-w-sm">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[#edf5ff] text-2xl font-semibold text-[#2b65a8]">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/15 text-2xl font-semibold text-primary">
               P
             </div>
             <h2 className="mt-5 text-xl font-semibold">
@@ -474,7 +546,7 @@ function ProjectsPage({
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="mt-6 rounded-xl bg-[#182230] px-5 py-3 text-sm font-semibold text-white"
+              className="mt-6 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white"
             >
               Criar projeto
             </button>
@@ -490,10 +562,10 @@ function ProjectsPage({
               key={project.id}
               type="button"
               onClick={() => onOpenProject(project.id)}
-              className="group rounded-2xl border border-border bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#b8c5d3] hover:shadow-md"
+              className="group rounded-2xl border border-border bg-card p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#b8c5d3] hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex size-11 items-center justify-center rounded-xl bg-[#edf5ff] text-lg font-bold text-[#2b65a8]">
+                <div className="flex size-11 items-center justify-center rounded-xl bg-primary/15 text-lg font-bold text-primary">
                   {project.name.charAt(0).toUpperCase()}
                 </div>
                 <Badge variant="outline" size="sm">
@@ -527,7 +599,7 @@ function ProjectsPage({
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-project-title"
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+            className="w-full max-w-lg rounded-2xl bg-card p-6 shadow-xl sm:p-7"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -546,7 +618,7 @@ function ProjectsPage({
                 disabled={submitting}
                 onClick={() => setCreating(false)}
                 aria-label="Fechar"
-                className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7] disabled:opacity-50"
+                className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-muted disabled:opacity-50"
               >
                 ×
               </button>
@@ -580,14 +652,14 @@ function ProjectsPage({
                   type="button"
                   disabled={submitting}
                   onClick={() => setCreating(false)}
-                  className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                  className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b] disabled:opacity-50"
+                  className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
                 >
                   {submitting ? "Criando projeto…" : "Criar projeto"}
                 </button>
@@ -1112,13 +1184,13 @@ function ProjectPage({
           <button
             type="button"
             onClick={onBack}
-            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-white text-muted-foreground transition hover:bg-[#f8fafc] hover:text-foreground"
+            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
             aria-label="Voltar para projetos"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
           </button>
           {project && (
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#edf5ff] text-base font-bold text-[#2b65a8]">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-base font-bold text-primary">
               {project.name.charAt(0).toUpperCase()}
             </div>
           )}
@@ -1165,7 +1237,7 @@ function ProjectPage({
       </header>
 
       {loading ? (
-        <div className="mt-8 grid min-h-64 place-items-center rounded-2xl border border-border bg-white">
+        <div className="mt-8 grid min-h-64 place-items-center rounded-2xl border border-border bg-card">
           <p className="text-sm text-muted-foreground">Carregando projeto...</p>
         </div>
       ) : error ? (
@@ -1178,7 +1250,7 @@ function ProjectPage({
           <button
             type="button"
             onClick={onBack}
-            className="mt-4 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium"
+            className="mt-4 rounded-lg border border-red-200 bg-card px-3 py-2 text-sm font-medium"
           >
             Voltar aos projetos
           </button>
@@ -1186,7 +1258,7 @@ function ProjectPage({
       ) : project ? (
         <section className="mt-6 space-y-5">
           <section
-            className="rounded-3xl border border-border bg-white p-5 shadow-xs sm:p-6"
+            className="rounded-3xl border border-border bg-card p-5 shadow-xs sm:p-6"
             aria-labelledby="project-tasks-title"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1214,7 +1286,7 @@ function ProjectPage({
                     onChange={(event) => setSearchQuery(event.target.value)}
                     placeholder="Buscar tarefas..."
                     aria-label="Buscar tarefas"
-                    className="w-44 rounded-xl border border-border bg-white py-2 pr-3 pl-9 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 sm:w-56"
+                    className="w-44 rounded-xl border border-border bg-card py-2 pr-3 pl-9 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 sm:w-56"
                   />
                 </div>
 
@@ -1226,7 +1298,7 @@ function ProjectPage({
                       event.target.value as TaskPriority | "ALL",
                     )
                   }
-                  className="rounded-xl border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 >
                   <option value="ALL">Todas prioridades</option>
                   <option value="HIGH">Alta</option>
@@ -1235,7 +1307,7 @@ function ProjectPage({
                 </select>
 
                 <div
-                  className="inline-flex rounded-xl border border-border bg-[#f4f5f7] p-1"
+                  className="inline-flex rounded-xl border border-border bg-background p-1"
                   role="group"
                   aria-label="Modo de visualização"
                 >
@@ -1244,7 +1316,7 @@ function ProjectPage({
                     onClick={() => setViewMode("kanban")}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                       viewMode === "kanban"
-                        ? "bg-white text-foreground shadow-xs"
+                        ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -1256,7 +1328,7 @@ function ProjectPage({
                     onClick={() => setViewMode("list")}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                       viewMode === "list"
-                        ? "bg-white text-foreground shadow-xs"
+                        ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -1297,7 +1369,7 @@ function ProjectPage({
                 <button
                   type="button"
                   onClick={reloadTasks}
-                  className="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 font-medium"
+                  className="mt-3 rounded-lg border border-red-200 bg-card px-3 py-2 font-medium"
                 >
                   Tentar novamente
                 </button>
@@ -1330,7 +1402,7 @@ function ProjectPage({
                   <button
                     type="button"
                     onClick={() => openCreateTask("TODO")}
-                    className="mt-4 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc]"
+                    className="mt-4 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-muted"
                   >
                     Criar tarefa
                   </button>
@@ -1352,7 +1424,7 @@ function ProjectPage({
                         <button
                           type="button"
                           onClick={() => openEditTask(task)}
-                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-[#f8fafc]"
+                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted"
                         >
                           Editar
                         </button>
@@ -1393,7 +1465,7 @@ function ProjectPage({
           </section>
 
           <section
-            className="mt-5 rounded-3xl border border-border bg-white p-5 shadow-sm sm:p-6"
+            className="mt-5 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6"
             aria-labelledby="project-members-title"
           >
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1430,7 +1502,7 @@ function ProjectPage({
                   <button
                     type="submit"
                     disabled={addingMember}
-                    className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b] disabled:opacity-50"
+                    className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
                   >
                     {addingMember ? "Adicionando…" : "Adicionar membro"}
                   </button>
@@ -1472,7 +1544,7 @@ function ProjectPage({
                 <button
                   type="button"
                   onClick={reloadMembers}
-                  className="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 font-medium"
+                  className="mt-3 rounded-lg border border-red-200 bg-card px-3 py-2 font-medium"
                 >
                   Tentar novamente
                 </button>
@@ -1485,7 +1557,7 @@ function ProjectPage({
               <ul className="mt-6 divide-y divide-border" aria-label="Membros">
                 {members.map((member) => (
                   <li key={member.id} className="flex items-center gap-3 py-3">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#dde8f5] text-sm font-semibold text-[#31536f]">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
                       {member.name.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1518,7 +1590,7 @@ function ProjectPage({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="task-form-title"
-                className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-7"
+                className="w-full max-w-lg rounded-2xl bg-card p-6 shadow-xl sm:p-7"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -1537,7 +1609,7 @@ function ProjectPage({
                     disabled={savingTask}
                     onClick={() => setTaskModalOpen(false)}
                     aria-label="Fechar"
-                    className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7] disabled:opacity-50"
+                    className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-muted disabled:opacity-50"
                   >
                     ×
                   </button>
@@ -1607,7 +1679,7 @@ function ProjectPage({
                             priority: event.target.value as Task["priority"],
                           }))
                         }
-                        className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                        className="mt-2 w-full rounded-xl border border-border bg-card px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
                       >
                         <option value="LOW">Baixa</option>
                         <option value="MEDIUM">Média</option>
@@ -1626,7 +1698,7 @@ function ProjectPage({
                           status: event.target.value as Task["status"],
                         }))
                       }
-                      className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
+                      className="mt-2 w-full rounded-xl border border-border bg-card px-4 py-3 outline-none focus:border-[#718096] focus:ring-2 focus:ring-[#718096]/20"
                     >
                       {columnDefs.map((col) => (
                         <option key={col.key} value={col.key}>
@@ -1649,14 +1721,14 @@ function ProjectPage({
                       type="button"
                       disabled={savingTask}
                       onClick={() => setTaskModalOpen(false)}
-                      className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                      className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
                       disabled={savingTask}
-                      className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b] disabled:opacity-50"
+                      className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
                     >
                       {savingTask
                         ? "Salvando…"
@@ -1683,7 +1755,7 @@ function ProjectPage({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="column-form-title"
-                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                className="w-full max-w-md rounded-2xl bg-card p-6 shadow-xl"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -1702,7 +1774,7 @@ function ProjectPage({
                     disabled={savingColumn}
                     onClick={() => setColumnModalOpen(false)}
                     aria-label="Fechar"
-                    className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-[#f1f4f7] disabled:opacity-50"
+                    className="grid size-9 place-items-center rounded-lg text-xl text-muted-foreground hover:bg-muted disabled:opacity-50"
                   >
                     ×
                   </button>
@@ -1734,7 +1806,7 @@ function ProjectPage({
                       onChange={(event) =>
                         setColumnColor(event.target.value as ColumnColor)
                       }
-                      className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      className="mt-2 w-full rounded-xl border border-border bg-card px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                     >
                       <option value="secondary">Cinza</option>
                       <option value="info">Azul</option>
@@ -1758,7 +1830,7 @@ function ProjectPage({
                       type="button"
                       disabled={savingColumn}
                       onClick={() => setColumnModalOpen(false)}
-                      className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                      className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
                     >
                       Cancelar
                     </button>
@@ -1788,7 +1860,7 @@ function ProjectPage({
                 role="alertdialog"
                 aria-modal="true"
                 aria-labelledby="delete-task-title"
-                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                className="w-full max-w-md rounded-2xl bg-card p-6 shadow-xl"
               >
                 <h2 id="delete-task-title" className="text-xl font-semibold">
                   Excluir tarefa?
@@ -1809,7 +1881,7 @@ function ProjectPage({
                     type="button"
                     disabled={deletingTask}
                     onClick={() => setDeleteTaskTarget(null)}
-                    className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc] disabled:opacity-50"
+                    className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
                   >
                     Cancelar
                   </button>
