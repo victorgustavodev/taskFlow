@@ -622,6 +622,7 @@ function ProjectPage({
   const [membersError, setMembersError] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
   const [addingMember, setAddingMember] = useState(false);
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [memberError, setMemberError] = useState("");
   const [memberSuccess, setMemberSuccess] = useState("");
   const memberSubmissionPending = useRef(false);
@@ -807,6 +808,29 @@ function ProjectPage({
     } finally {
       memberSubmissionPending.current = false;
       setAddingMember(false);
+    }
+  }
+
+  async function removeMember(member: Member) {
+    setMemberError("");
+    setMemberSuccess("");
+    setRemovingMemberId(member.id);
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(member.id)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+      setMembers((current) => current.filter((item) => item.id !== member.id));
+      setMemberSuccess(`${member.name} foi removida do projeto.`);
+    } catch (reason) {
+      setMemberError(
+        reason instanceof Error
+          ? reason.message
+          : "Não foi possível remover o membro",
+      );
+    } finally {
+      setRemovingMemberId(null);
     }
   }
 
@@ -1506,6 +1530,18 @@ function ProjectPage({
                     <Badge variant="outline" size="sm">
                       {projectRoleLabels[member.role]}
                     </Badge>
+                    {project.role === "OWNER" && member.role === "MEMBER" && (
+                      <button
+                        type="button"
+                        disabled={removingMemberId === member.id}
+                        onClick={() => removeMember(member)}
+                        className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
+                      >
+                        {removingMemberId === member.id
+                          ? "Removendo…"
+                          : "Remover"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

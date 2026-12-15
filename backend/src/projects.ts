@@ -124,6 +124,27 @@ export function createProjectStore(prisma: PrismaClient) {
         } as const;
       });
     },
+
+    async removeMember(ownerId: string, projectId: string, memberUserId: string) {
+      return prisma.$transaction(async (tx) => {
+        const requester = await tx.projectMember.findUnique({
+          where: { projectId_userId: { projectId, userId: ownerId } },
+          select: { role: true },
+        });
+        if (!requester) return { status: "projectNotFound" } as const;
+        if (requester.role !== "OWNER")
+          return { status: "ownerRequired" } as const;
+        if (memberUserId === ownerId)
+          return { status: "cannotRemoveOwner" } as const;
+
+        const { count } = await tx.projectMember.deleteMany({
+          where: { projectId, userId: memberUserId, role: "MEMBER" },
+        });
+        if (count === 0) return { status: "memberNotFound" } as const;
+
+        return { status: "removed" } as const;
+      });
+    },
   };
 }
 
