@@ -146,7 +146,7 @@ function TaskKanbanCard({
       className={`rounded-xl border border-border bg-card p-3.5 shadow-xs transition ${
         isOverlay
           ? "rotate-1 shadow-lg ring-2 ring-primary/20"
-          : "hover:border-[#b8c5d3] hover:shadow-sm"
+          : "hover:border-[#b8c5d3] hover:shadow-sm dark:hover:border-slate-600"
       }`}
     >
       <div className="flex items-start gap-2">
@@ -271,7 +271,7 @@ export function TaskKanbanBoard({
                 <KanbanColumn
                   key={col.key}
                   value={col.key}
-                  className="min-h-[340px] w-[300px] shrink-0 rounded-2xl border border-border/80 bg-[#f1f4f8] p-3"
+                  className="min-h-[340px] w-[300px] shrink-0 rounded-2xl border border-border/80 bg-surface-column p-3"
                 >
                   <div className="mb-3 flex items-center justify-between gap-2 px-0.5">
                     <div className="flex min-w-0 items-center gap-2">
@@ -282,7 +282,7 @@ export function TaskKanbanBoard({
                       >
                         {col.title}
                       </Badge>
-                      <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-white/80 px-1.5 text-xs font-semibold text-muted-foreground">
+                      <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-card/80 px-1.5 text-xs font-semibold text-muted-foreground">
                         {columnTasks.length}
                       </span>
                     </div>
@@ -303,7 +303,7 @@ export function TaskKanbanBoard({
                         onClick={() => onCreateInColumn(col.key)}
                         aria-label={`Nova tarefa em ${col.title}`}
                         title={`Adicionar em ${col.title}`}
-                        className="grid size-7 place-items-center rounded-lg text-muted-foreground transition hover:bg-white hover:text-foreground hover:shadow-xs"
+                        className="grid size-7 place-items-center rounded-lg text-muted-foreground transition hover:bg-card hover:text-foreground hover:shadow-xs"
                       >
                         <Plus className="size-4" aria-hidden="true" />
                       </button>
@@ -315,7 +315,7 @@ export function TaskKanbanBoard({
                     className="min-h-[240px] gap-2.5"
                   >
                     {columnTasks.length === 0 ? (
-                      <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-border bg-white/50 px-3 text-center text-xs text-muted-foreground">
+                      <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-border bg-card/50 px-3 text-center text-xs text-muted-foreground">
                         Nenhuma tarefa em {col.title.toLowerCase()}
                       </div>
                     ) : (
@@ -342,7 +342,7 @@ export function TaskKanbanBoard({
           <button
             type="button"
             onClick={onCreateColumn}
-            className="flex min-h-[120px] w-[240px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-[#f8fafc] p-4 text-sm font-semibold text-muted-foreground transition hover:border-primary/50 hover:bg-white hover:text-primary"
+            className="flex min-h-[120px] w-[240px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-surface-column/70 p-4 text-sm font-semibold text-muted-foreground transition hover:border-primary/50 hover:bg-card hover:text-primary"
           >
             <Plus className="size-5" aria-hidden="true" />
             Nova coluna
