@@ -1,0 +1,76 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "SHA do commit ou tag da imagem no GHCR (padrão: SHA do workflow)"
+        required: false
+        type: string
+
+jobs:
+  deploy:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve image tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.image_tag }}" ]; then
+            echo "tag=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "tag=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy on AWS EC2
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          DOMAIN: ${{ secrets.DEPLOY_DOMAIN }}
+          IMAGE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<EOF
+            set -euo pipefail
+            cd ~/taskFlow
+
+            if [ -n "${GHCR_READ_TOKEN}" ]; then
+              echo "${GHCR_READ_TOKEN}" | docker login ghcr.io -u "${DEPLOY_USER}" --password-stdin
+            fi
+
+            export IMAGE_TAG="${IMAGE_TAG}"
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml pull migrate backend frontend
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm migrate
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
+
+            for i in \$(seq 1 20); do
+              if curl -fsS "https://${DOMAIN}/api/health" && curl -fsS "https://${DOMAIN}/" >/dev/null; then
+                echo "Smoke tests aprovados para ${IMAGE_TAG}."
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "Smoke tests falharam após deploy de ${IMAGE_TAG}."
+            exit 1
+          EOF

@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+.git
+.gitignore
+.env
+backend/.env
+frontend/.env*
+**/dist
+backend/src/generated
+docs
+refs
+*.log
+.gemini
