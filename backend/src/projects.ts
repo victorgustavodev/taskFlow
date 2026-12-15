@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "./generated/prisma/client.js";
+import { createColumnStore, DEFAULT_KANBAN_COLUMNS } from "./columns.js";
 import { createTaskStore } from "./tasks.js";
 
 const membershipSelect = {
@@ -35,13 +36,26 @@ function toProject({
 export function createProjectStore(prisma: PrismaClient) {
   return {
     tasks: createTaskStore(prisma),
+    columns: createColumnStore(prisma),
 
     async create(userId: string, name: string) {
       const membership = await prisma.projectMember.create({
         data: {
           role: "OWNER",
           user: { connect: { id: userId } },
-          project: { create: { name } },
+          project: {
+            create: {
+              name,
+              columns: {
+                create: DEFAULT_KANBAN_COLUMNS.map((col) => ({
+                  key: col.key,
+                  title: col.title,
+                  position: col.position,
+                  color: col.color,
+                })),
+              },
+            },
+          },
         },
         select: membershipSelect,
       });

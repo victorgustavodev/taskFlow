@@ -68,8 +68,8 @@ function readTaskChanges(body: unknown): TaskChanges | string {
   }
 
   if ("status" in input) {
-    const { status } = input;
-    if (status !== "TODO" && status !== "IN_PROGRESS" && status !== "DONE") {
+    const status = typeof input.status === "string" ? input.status.trim() : "";
+    if (!status || status.includes("\0")) {
       return "Status inválido";
     }
     changes.status = status;
