@@ -346,6 +346,29 @@ export function createApp(
       return response.status(status).json({ code, error });
     });
 
+    projects.delete("/:projectId/members/:userId", async (request, response) => {
+      const result = await projectStore.removeMember(
+        response.locals.userId,
+        request.params.projectId,
+        request.params.userId,
+      );
+      if (result.status === "removed") return response.status(204).end();
+      if (result.status === "cannotRemoveOwner") {
+        return response.status(400).json({
+          code: "CANNOT_REMOVE_OWNER",
+          error: "O proprietário não pode ser removido do projeto",
+        });
+      }
+      if (result.status === "memberNotFound") {
+        return response.status(404).json({
+          code: "MEMBER_NOT_FOUND",
+          error: "Membro não encontrado no projeto",
+        });
+      }
+      const { status, code, error } = memberErrors[result.status];
+      return response.status(status).json({ code, error });
+    });
+
     projects.use("/:projectId/columns", createColumnRouter(projectStore.columns));
     projects.use("/:projectId/tasks", createTaskRouter(projectStore.tasks));
 
