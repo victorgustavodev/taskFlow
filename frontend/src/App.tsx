@@ -1,6 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import {
+  ArrowLeft,
+  Calendar,
+  KanbanSquare,
+  List,
+  LogOut,
+  Plus,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { Badge } from "@/components/reui/badge";
+import type { KanbanCommitMeta } from "@/components/reui/kanban";
+import {
+  PriorityBadge,
+  TASK_STATUS_ORDER,
+  TaskKanbanBoard,
+  formatTaskDueDate,
+  groupTasksByStatus,
+  taskStatusLabels,
+  type TaskColumns,
+  type TaskItem,
+  type TaskPriority,
+  type TaskStatus,
+} from "@/components/TaskKanbanBoard";
 
 type User = {
   id: string;
@@ -22,38 +46,19 @@ type Member = {
   role: "OWNER" | "MEMBER";
 };
 
-type Task = {
-  id: string;
-  title: string;
-  description: string | null;
-  dueDate: string | null;
-  priority: "LOW" | "MEDIUM" | "HIGH";
-  status: "TODO" | "IN_PROGRESS" | "DONE";
-  createdAt: string;
-  updatedAt: string;
-};
+type Task = TaskItem;
 
 type TaskDraft = {
   title: string;
   description: string;
   dueDate: string;
-  priority: Task["priority"];
-  status: Task["status"];
+  priority: TaskPriority;
+  status: TaskStatus;
 };
 
 type Page = "projects" | "project";
 
 const projectRoleLabels = { OWNER: "Proprietário", MEMBER: "Membro" };
-const taskPriorityLabels = {
-  LOW: "Baixa",
-  MEDIUM: "Média",
-  HIGH: "Alta",
-};
-const taskStatusLabels = {
-  TODO: "A fazer",
-  IN_PROGRESS: "Em andamento",
-  DONE: "Concluída",
-};
 
 function getProjectIdFromHash() {
   const match = window.location.hash.match(/^#\/projects\/([^/?]+)$/);
@@ -301,8 +306,9 @@ function AuthenticatedApp({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-[#f8fafc]"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-[#f8fafc]"
           >
+            <LogOut className="size-4 text-muted-foreground" aria-hidden="true" />
             Sair
           </button>
         </div>
@@ -612,6 +618,16 @@ function ProjectPage({
   const [memberSuccess, setMemberSuccess] = useState("");
   const memberSubmissionPending = useRef(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [boardColumns, setBoardColumns] = useState<TaskColumns>(() =>
+    groupTasksByStatus([]),
+  );
+  const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "ALL">(
+    "ALL",
+  );
+  const [boardMoveError, setBoardMoveError] = useState("");
+  const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
   const [loadingTasks, setLoadingTasks] = useState(true);
   const [tasksError, setTasksError] = useState("");
   const [taskModalOpen, setTaskModalOpen] = useState(false);
@@ -671,7 +687,10 @@ function ProjectPage({
           setTasksError(await readApiError(tasksResponse));
         } else {
           const { tasks }: { tasks: Task[] } = await tasksResponse.json();
-          if (active) setTasks(tasks);
+          if (active) {
+            setTasks(tasks);
+            setBoardColumns(groupTasksByStatus(tasks));
+          }
         }
       } catch (reason) {
         if (active)
@@ -776,6 +795,7 @@ function ProjectPage({
       if (!response.ok) throw new Error(await readApiError(response));
       const { tasks }: { tasks: Task[] } = await response.json();
       setTasks(tasks);
+      setBoardColumns(groupTasksByStatus(tasks));
     } catch (reason) {
       setTasksError(
         reason instanceof Error
@@ -787,14 +807,143 @@ function ProjectPage({
     }
   }
 
-  function openCreateTask() {
+  const matchesTaskFilter = useCallback(
+    (task: Task): boolean => {
+      if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
+        return false;
+      }
+      const query = searchQuery.trim().toLowerCase();
+      if (!query) return true;
+      return (
+        task.title.toLowerCase().includes(query) ||
+        (task.description ?? "").toLowerCase().includes(query)
+      );
+    },
+    [priorityFilter, searchQuery],
+  );
+
+  const isFiltered =
+    priorityFilter !== "ALL" || searchQuery.trim().length > 0;
+
+  const visibleColumns = useMemo<TaskColumns>(() => {
+    if (!isFiltered) return boardColumns;
+    return {
+      TODO: boardColumns.TODO.filter(matchesTaskFilter),
+      IN_PROGRESS: boardColumns.IN_PROGRESS.filter(matchesTaskFilter),
+      DONE: boardColumns.DONE.filter(matchesTaskFilter),
+    };
+  }, [boardColumns, isFiltered, matchesTaskFilter]);
+
+  function handleKanbanColumnsChange(nextVisible: TaskColumns) {
+    if (!isFiltered) {
+      setBoardColumns(nextVisible);
+      return;
+    }
+    setBoardColumns((current) => ({
+      TODO: [
+        ...nextVisible.TODO,
+        ...current.TODO.filter((task) => !matchesTaskFilter(task)),
+      ],
+      IN_PROGRESS: [
+        ...nextVisible.IN_PROGRESS,
+        ...current.IN_PROGRESS.filter((task) => !matchesTaskFilter(task)),
+      ],
+      DONE: [
+        ...nextVisible.DONE,
+        ...current.DONE.filter((task) => !matchesTaskFilter(task)),
+      ],
+    }));
+  }
+
+  async function handleKanbanCommit(
+    nextVisible: TaskColumns,
+    meta: KanbanCommitMeta<Task>,
+  ) {
+    if (meta.kind !== "item") return;
+
+    const movedTaskId = String(meta.event.active.id);
+    const previousStatus = meta.activeContainer as TaskStatus;
+    const targetStatus = meta.overContainer as TaskStatus;
+
+    if (
+      !TASK_STATUS_ORDER.includes(targetStatus) ||
+      previousStatus === targetStatus
+    ) {
+      return;
+    }
+
+    setBoardMoveError("");
+    setMovingTaskId(movedTaskId);
+
+    const applyStatusToColumn = (list: Task[]) =>
+      list.map((task) =>
+        task.id === movedTaskId ? { ...task, status: targetStatus } : task,
+      );
+
+    setBoardColumns((current) => {
+      const merged: TaskColumns = isFiltered
+        ? {
+            TODO: [
+              ...nextVisible.TODO,
+              ...current.TODO.filter((task) => !matchesTaskFilter(task)),
+            ],
+            IN_PROGRESS: [
+              ...nextVisible.IN_PROGRESS,
+              ...current.IN_PROGRESS.filter((task) => !matchesTaskFilter(task)),
+            ],
+            DONE: [
+              ...nextVisible.DONE,
+              ...current.DONE.filter((task) => !matchesTaskFilter(task)),
+            ],
+          }
+        : nextVisible;
+
+      return {
+        ...merged,
+        [targetStatus]: applyStatusToColumn(merged[targetStatus]),
+      };
+    });
+
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(movedTaskId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: targetStatus }),
+        },
+      );
+      if (!response.ok) throw new Error(await readApiError(response));
+      const { task: confirmedTask }: { task: Task } = await response.json();
+
+      setTasks((currentTasks) => {
+        const nextTasks = currentTasks.map((task) =>
+          task.id === confirmedTask.id ? confirmedTask : task,
+        );
+        setBoardColumns(groupTasksByStatus(nextTasks));
+        return nextTasks;
+      });
+    } catch (reason) {
+      // Restaura o estado confirmado pelo servidor caso a gravação falhe
+      setBoardColumns(groupTasksByStatus(tasks));
+      setBoardMoveError(
+        reason instanceof Error
+          ? `Não foi possível mover a tarefa: ${reason.message}. O quadro foi restaurado.`
+          : "Não foi possível mover a tarefa. O quadro foi restaurado.",
+      );
+    } finally {
+      setMovingTaskId(null);
+    }
+  }
+
+  function openCreateTask(initialStatus: TaskStatus = "TODO") {
     setEditingTaskId(null);
     setTaskDraft({
       title: "",
       description: "",
       dueDate: "",
       priority: "MEDIUM",
-      status: "TODO",
+      status: initialStatus,
     });
     setTaskSaveError("");
     setTaskModalOpen(true);
@@ -881,26 +1030,62 @@ function ProjectPage({
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
-      <header className="flex min-h-16 items-center gap-4 border-b border-border/80">
-        <button
-          type="button"
-          onClick={onBack}
-          className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-white text-lg hover:bg-[#f8fafc]"
-          aria-label="Voltar para projetos"
-        >
-          ←
-        </button>
-        <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-            Projeto
-          </p>
-          <h1 className="truncate text-xl font-semibold">
-            {loading
-              ? "Carregando..."
-              : (project?.name ?? "Projeto indisponível")}
-          </h1>
+    <div className="mx-auto min-h-dvh max-w-7xl px-5 py-6 sm:px-8 lg:px-10">
+      <header className="flex min-h-16 flex-wrap items-center justify-between gap-4 border-b border-border/80 pb-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-white text-muted-foreground transition hover:bg-[#f8fafc] hover:text-foreground"
+            aria-label="Voltar para projetos"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+          {project && (
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#edf5ff] text-base font-bold text-[#2b65a8]">
+              {project.name.charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-xl font-semibold">
+                {loading
+                  ? "Carregando..."
+                  : (project?.name ?? "Projeto indisponível")}
+              </h1>
+              {project && (
+                <Badge variant="outline" size="sm">
+                  {projectRoleLabels[project.role]}
+                </Badge>
+              )}
+            </div>
+            {project && (
+              <p className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
+                <span>
+                  {tasks.length}{" "}
+                  {tasks.length === 1 ? "tarefa" : "tarefas"}
+                </span>
+                <span aria-hidden="true">•</span>
+                <span className="inline-flex items-center gap-1">
+                  <Users className="size-3.5" aria-hidden="true" />
+                  {members.length}{" "}
+                  {members.length === 1 ? "membro" : "membros"}
+                </span>
+              </p>
+            )}
+          </div>
         </div>
+
+        {project && (
+          <button
+            type="button"
+            onClick={() => openCreateTask("TODO")}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs transition hover:bg-primary/90"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Nova tarefa
+          </button>
+        )}
       </header>
 
       {loading ? (
@@ -923,47 +1108,105 @@ function ProjectPage({
           </button>
         </div>
       ) : project ? (
-        <section className="mt-8">
-          <div className="rounded-3xl border border-border bg-white p-6 shadow-sm sm:p-8">
-            <div className="flex items-start gap-4">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#edf5ff] text-xl font-bold text-[#2b65a8]">
-                {project.name.charAt(0).toUpperCase()}
-              </div>
+        <section className="mt-6 space-y-5">
+          <section
+            className="rounded-3xl border border-border bg-white p-5 shadow-xs sm:p-6"
+            aria-labelledby="project-tasks-title"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-2xl font-semibold">{project.name}</h2>
-                  <Badge variant="outline" size="sm">
-                    {projectRoleLabels[project.role]}
-                  </Badge>
+                <h2
+                  id="project-tasks-title"
+                  className="text-lg font-semibold"
+                >
+                  Quadro de tarefas
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Arraste os cartões entre colunas ou edite pelo formulário.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Buscar tarefas..."
+                    aria-label="Buscar tarefas"
+                    className="w-44 rounded-xl border border-border bg-white py-2 pr-3 pl-9 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 sm:w-56"
+                  />
+                </div>
+
+                <select
+                  aria-label="Filtrar por prioridade"
+                  value={priorityFilter}
+                  onChange={(event) =>
+                    setPriorityFilter(
+                      event.target.value as TaskPriority | "ALL",
+                    )
+                  }
+                  className="rounded-xl border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="ALL">Todas prioridades</option>
+                  <option value="HIGH">Alta</option>
+                  <option value="MEDIUM">Média</option>
+                  <option value="LOW">Baixa</option>
+                </select>
+
+                <div
+                  className="inline-flex rounded-xl border border-border bg-[#f4f5f7] p-1"
+                  role="group"
+                  aria-label="Modo de visualização"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("kanban")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      viewMode === "kanban"
+                        ? "bg-white text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <KanbanSquare className="size-3.5" aria-hidden="true" />
+                    Kanban
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("list")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      viewMode === "list"
+                        ? "bg-white text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <List className="size-3.5" aria-hidden="true" />
+                    Lista
+                  </button>
                 </div>
               </div>
             </div>
-          </div>
 
-          <section
-            className="mt-5 rounded-3xl border border-border bg-white p-5 shadow-sm sm:p-6"
-            aria-labelledby="project-tasks-title"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                  Atividades
-                </p>
-                <h2
-                  id="project-tasks-title"
-                  className="mt-1 text-xl font-semibold"
-                >
-                  Tarefas
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={openCreateTask}
-                className="rounded-xl bg-[#182230] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#29384b]"
+            {boardMoveError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
               >
-                Nova tarefa
-              </button>
-            </div>
+                <p>{boardMoveError}</p>
+                <button
+                  type="button"
+                  onClick={() => setBoardMoveError("")}
+                  aria-label="Fechar aviso"
+                  className="rounded-md p-1 hover:bg-red-100"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
             {loadingTasks ? (
               <p className="mt-6 text-sm text-muted-foreground">
@@ -992,19 +1235,37 @@ function ProjectPage({
                   </p>
                   <button
                     type="button"
-                    onClick={openCreateTask}
+                    onClick={() => openCreateTask("TODO")}
                     className="mt-4 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold hover:bg-[#f8fafc]"
                   >
                     Criar tarefa
                   </button>
                 </div>
               </div>
+            ) : viewMode === "kanban" ? (
+              <div className="mt-5">
+                <TaskKanbanBoard
+                  columns={visibleColumns}
+                  onColumnsChange={handleKanbanColumnsChange}
+                  onCommitMove={handleKanbanCommit}
+                  onCreateInColumn={(status) => openCreateTask(status)}
+                  onEditTask={openEditTask}
+                  onDeleteTask={(task) => {
+                    setTaskDeleteError("");
+                    setDeleteTaskTarget(task);
+                  }}
+                  disabled={movingTaskId !== null}
+                />
+              </div>
             ) : (
-              <ul className="mt-6 grid gap-3 md:grid-cols-2" aria-label="Lista de tarefas">
-                {tasks.map((task) => (
+              <ul
+                className="mt-5 grid gap-3 md:grid-cols-2"
+                aria-label="Lista de tarefas"
+              >
+                {tasks.filter(matchesTaskFilter).map((task) => (
                   <li
                     key={task.id}
-                    className="rounded-2xl border border-border p-4 shadow-sm"
+                    className="rounded-2xl border border-border p-4 shadow-xs"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <h3 className="text-base font-semibold">{task.title}</h3>
@@ -1034,19 +1295,14 @@ function ProjectPage({
                       </p>
                     )}
                     <div className="mt-4 flex flex-wrap gap-2">
-                      <Badge variant="outline" size="sm">
-                        Prioridade: {taskPriorityLabels[task.priority]}
-                      </Badge>
+                      <PriorityBadge priority={task.priority} />
                       <Badge variant="outline" size="sm">
                         {taskStatusLabels[task.status]}
                       </Badge>
                       {task.dueDate && (
                         <Badge variant="outline" size="sm">
-                          Prazo:{" "}
-                          {new Intl.DateTimeFormat("pt-BR", {
-                            dateStyle: "short",
-                            timeZone: "UTC",
-                          }).format(new Date(`${task.dueDate}T00:00:00.000Z`))}
+                          <Calendar className="size-3" aria-hidden="true" />
+                          {formatTaskDueDate(task.dueDate)}
                         </Badge>
                       )}
                     </div>
